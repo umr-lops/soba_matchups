@@ -68,6 +68,9 @@ CMEMS_MISSIONS = {
 }
 CMEMS_FIELDS = ["VAVH", "VAVH_UNFILTERED", "WIND_SPEED"]
 CMEMS_UNITS = {"VAVH": "m", "VAVH_UNFILTERED": "m", "WIND_SPEED": "m s-1"}
+# The NRT files before mid-2020 (2020-01 to 2020-08 depending on the mission) have no
+# WIND_SPEED: an optional field missing from a file is read as NaN.
+CMEMS_OPTIONAL = {"WIND_SPEED"}
 # Where the CCI L2P files sit under the recipe's reference_root: v4 uses "l2p", v5 "l2p-swh".
 LAYOUTS = (
     ("data", "satellite", "altimeter", "l2p"),
@@ -91,6 +94,7 @@ _PRODUCTS = {
         "fields": FIELDS,
         "integer": INTEGER_FIELDS,
         "units": UNITS,
+        "optional": set(),
         "measured": ["swh", "swh_adjusted", "swh_denoised"],
         "release_in_label": True,
     },
@@ -103,6 +107,7 @@ _PRODUCTS = {
         "fields": CMEMS_FIELDS,
         "integer": set(),
         "units": CMEMS_UNITS,
+        "optional": CMEMS_OPTIONAL,
         "measured": ["VAVH", "VAVH_UNFILTERED"],
         "release_in_label": False,
     },
@@ -271,9 +276,14 @@ def read_reference(path, *, expected_source, expected_resolution):
     if mission is None:
         raise ValueError(f"Unsupported altimeter file name: {path.name}")
     fields, lon_key, lat_key = spec["fields"], spec["lon"], spec["lat"]
-    units = {lon_key: "degrees_east", lat_key: "degrees_north", **spec["units"]}
     with xr.open_dataset(path, engine="netcdf4") as ds:
-        if any(k not in ds or ds[k].dims != ("time",) for k in ["time", lon_key, lat_key, *fields]):
+        absent = {k for k in spec["optional"] if k not in ds}
+        present = [k for k in fields if k not in absent]
+        units = {lon_key: "degrees_east", lat_key: "degrees_north",
+                 **{k: u for k, u in spec["units"].items() if k not in absent}}
+        if any(
+            k not in ds or ds[k].dims != ("time",) for k in ["time", lon_key, lat_key, *present]
+        ):
             raise ValueError(f"Unsupported altimeter variables/dimensions in {path}")
         for key, unit in units.items():
             if ds[key].attrs.get("units") != unit:
@@ -343,7 +353,11 @@ def read_reference(path, *, expected_source, expected_resolution):
         """Read the point fields of the points at these positions (in the arrays above)."""
         rows = flat[indices]
         with xr.open_dataset(path, engine="netcdf4") as ds:
-            return {k: ds[k].values[rows].astype("float64") for k in fields}
+            return {
+                k: (np.full(len(rows), np.nan) if k in absent
+                    else ds[k].values[rows].astype("float64"))
+                for k in fields
+            }
 
     return {
         "lon": lon[valid],

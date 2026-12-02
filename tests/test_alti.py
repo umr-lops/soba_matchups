@@ -493,3 +493,45 @@ def test_points_inside_the_footprint_are_all_kept_for_every_mission(local_recipe
     props = json.loads(item.read_text())["properties"]
     assert props["sarmatchup:n_coloc_points"] == 10
     assert "closest in time" in json.loads((result / "manifest.json").read_text())["rules"]["space"]
+
+
+CMEMS_FILE = "global_vavh_l3_rt_j3_20200101T000000_20200101T030000_20200102T010203.nc"
+
+
+def cmems_dataset(n=4, wind=True):
+    """A small CMEMS L3 NRT file; the files before mid-2020 have no WIND_SPEED."""
+    ds = xr.Dataset(
+        attrs={"platform": "Jason-3", "processing_level": "L3", "product_version": "2_0"}
+    )
+    ds["time"] = xr.DataArray(
+        600.0 + np.arange(n), dims=("time",), attrs={"units": "seconds since 2020-01-01 00:00:00"}
+    )
+    ds["longitude"] = xr.DataArray(
+        0.5 + 0.01 * np.arange(n), dims=("time",), attrs={"units": "degrees_east"}
+    )
+    ds["latitude"] = xr.DataArray(np.full(n, 0.5), dims=("time",), attrs={"units": "degrees_north"})
+    fields = [("VAVH", 1.5, "m"), ("VAVH_UNFILTERED", 1.6, "m")]
+    if wind:
+        fields.append(("WIND_SPEED", 7.0, "m s-1"))
+    for key, value, unit in fields:
+        ds[key] = xr.DataArray(np.full(n, value), dims=("time",), attrs={"units": unit})
+    return ds
+
+
+@pytest.mark.parametrize("wind", [True, False])
+def test_cmems_reader_reads_files_with_or_without_wind_speed(tmp_path, wind):
+    ref = read(write(tmp_path, cmems_dataset(wind=wind), CMEMS_FILE), source="CMEMS altimeters")
+    assert ref["flat"].tolist() == [0, 1, 2, 3]
+    assert ref["source"] == "Jason-3 altimeter" and ref["version"].startswith("v2.0_g")
+    values = ref["fields_at"](np.array([0, 3]))
+    assert values["VAVH"].tolist() == [1.5, 1.5]
+    if wind:
+        assert values["WIND_SPEED"].tolist() == [7.0, 7.0]
+    else:
+        assert np.isnan(values["WIND_SPEED"]).all()
+
+
+def test_cmems_reader_still_requires_the_wave_heights(tmp_path):
+    ds = cmems_dataset().drop_vars("VAVH_UNFILTERED")
+    with pytest.raises(ValueError, match="Unsupported altimeter variables"):
+        read(write(tmp_path, ds, CMEMS_FILE), source="CMEMS altimeters")

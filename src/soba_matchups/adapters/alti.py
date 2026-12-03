@@ -7,7 +7,7 @@ import re
 import numpy as np
 import xarray as xr
 
-from soba_matchups.adapters import scat
+from soba_matchups.adapters import SkippableReference, scat
 
 POLICY = "alti_local_ocn_imagette_v2"
 TYPE = "altimeter"
@@ -257,6 +257,21 @@ def find_files(recipe):
 
 
 def read_reference(path, *, expected_source, expected_resolution):
+    """Load one altimeter file (see _read_reference); a file that cannot be opened is skippable.
+
+    A file that opens but is wrong (units, platform, variables, time span) keeps stopping the run.
+    """
+    try:
+        return _read_reference(
+            path, expected_source=expected_source, expected_resolution=expected_resolution
+        )
+    except (FileNotFoundError, PermissionError):
+        raise
+    except OSError as exc:
+        raise SkippableReference(f"Unreadable altimeter file {path}: {exc}") from exc
+
+
+def _read_reference(path, *, expected_source, expected_resolution):
     """Load one altimeter file: keep the position and time of every point that has a wave height.
 
     The recipe's source is "CCI altimeters" or "CMEMS altimeters"; the file's own source is

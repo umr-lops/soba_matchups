@@ -230,6 +230,29 @@ def test_older_daily_files_with_python_literal_columns_are_read(tmp_path):
     assert len(products) == 1 and len(products[0]["SceneRing"]) == 4
 
 
+def test_a_content_date_ending_before_it_starts_is_taken_from_the_safe_name(tmp_path):
+    # As in the CDSE row of S1A_IW_SLC__1SSV_20141008T123309_20141008T123340: End lost 12 hours.
+    other = IW_NAME.replace("T120000_", "T130000_").replace("T120025_", "T130025_")
+    rows = [
+        row(IW_NAME, [moved(IW, 0.5, 0.5)], f"{DAY}T12:00:00.5Z", f"{DAY}T00:00:25.1Z"),
+        row(other, [moved(IW, 0.5, 0.5)], f"{DAY}T13:00:25Z", f"{DAY}T13:00:00Z"),
+    ]
+    rows[1]["Name"] = other.replace("T130025_", "T125959_")  # the name is wrong too
+    write_day(tmp_path, rows)
+    products, provenance = sp.discover_parquet(
+        f"{DAY}T00:00:00Z", f"{DAY}T23:59:59Z", ("S1A",), tmp_path, None, mode="IW"
+    )
+    assert [p["Name"] for p in products] == [IW_NAME]
+    used = {"Start": f"{DAY}T12:00:00.000000Z", "End": f"{DAY}T12:00:25.000000Z"}
+    assert products[0]["ContentDate"] == products[0]["Imagettes"][0]["ContentDate"] == used
+    assert provenance["content_dates_from_name"] == [{
+        "safe": IW_NAME, "used": used,
+        "parquet": {"Start": f"{DAY}T12:00:00.5Z", "End": f"{DAY}T00:00:25.1Z"},
+    }]
+    assert [s["safe"] for s in provenance["safes_skipped"]] == [rows[1]["Name"]]
+    assert "both end before they start" in provenance["safes_skipped"][0]["reason"]
+
+
 def test_scene_angles_follow_the_iw_and_ew_models_and_skip_outside_points():
     points = [{"ref_lon": 163.6, "ref_lat": -19.9}, {"ref_lon": 100.0, "ref_lat": -30.0}]
     assert sar_angles.add_scene_angles("iw", IW, "IW", points, "ascending") is None

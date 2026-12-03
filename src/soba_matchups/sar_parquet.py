@@ -100,6 +100,31 @@ def _loads(text):
     return text
 
 
+_NAME_TIMES = re.compile(r"_(\d{8}T\d{6})_(\d{8}T\d{6})_")
+
+
+def _content_date(row, name):
+    """Return the row's ContentDate and whether it was rebuilt from the SAFE name.
+
+    Some CDSE rows end before they start: early S1A SLC products whose End lost 12 hours
+    (S1A_IW_SLC__1SSV_20141008T123309_20141008T123340_..., End 00:33:40). The start and stop
+    times in the SAFE name, to the whole second, then replace both.
+    """
+    content = _loads(row["ContentDate"])
+    if _utc(content["Start"]) <= _utc(content["End"]):
+        return content, False
+    match = _NAME_TIMES.search(name)
+    if match is None:
+        raise ValueError(f"ContentDate ends before it starts: {content}")
+    start, end = (
+        datetime.strptime(value, "%Y%m%dT%H%M%S").strftime("%Y-%m-%dT%H:%M:%S.000000Z")
+        for value in match.groups()
+    )
+    if start > end:
+        raise ValueError(f"ContentDate and SAFE name both end before they start: {content}")
+    return {"Start": start, "End": end}, True
+
+
 def _rings(footprint):
     """Return the polygons of a GeoJSON footprint as lists of (lon, lat), closing vertex dropped."""
     geometry = _loads(footprint)
@@ -325,7 +350,7 @@ def _scene_measurement(files):
     return files[0] if len(files) == 1 and not ocn else None
 
 
-def _scene(row, archive_root, layout="mpc"):
+def _scene(row, archive_root, layout="mpc", content=None):
     """Build the product record of one IW, EW or SM OCN or GRD row: one scene and its
     availability.
 
@@ -334,8 +359,8 @@ def _scene(row, archive_root, layout="mpc"):
     available when the archive holds that folder.
     """
     name = row["Name"]
-    content = _loads(row["ContentDate"])
-    _utc(content["Start"]), _utc(content["End"])
+    if content is None:
+        content, _ = _content_date(row, name)
     rings = _rings(row["GeoFootprint"])
     product_id = "local_" + hashlib.sha256(name.encode()).hexdigest()
     corners = scene_corners(rings)
@@ -499,6 +524,7 @@ def discover_parquet(
         "coverage_scope": "products listed in the selected daily parquet files",
         "safes_without_imagettes": [],
         "safes_skipped": [],
+        "content_dates_from_name": [],
         "imagettes_unavailable": [],
     }
     products, seen, count = [], set(), 0
@@ -523,11 +549,15 @@ def discover_parquet(
                 try:
                     # A name the run cannot decode leaves that product out, not the whole run.
                     decode_safe_name(name)
-                    content = _loads(row["ContentDate"])
+                    content, repaired = _content_date(row, name)
                     overlaps = _utc(content["Start"]) < last and _utc(content["End"]) > first
                 except (ValueError, KeyError, TypeError) as exc:
                     provenance["safes_skipped"].append({"safe": name, "reason": str(exc)})
                     continue
+                if repaired:
+                    provenance["content_dates_from_name"].append(
+                        {"safe": name, "parquet": _loads(row["ContentDate"]), "used": content}
+                    )
                 if scene:
                     try:
                         latitude = centre(_rings(row["GeoFootprint"]))[1]
@@ -539,7 +569,9 @@ def discover_parquet(
                     continue
                 if mode != "WV":
                     try:
-                        product, unavailable = _scene(row, sar_archive_root, archive_layout)
+                        product, unavailable = _scene(
+                            row, sar_archive_root, archive_layout, content
+                        )
                     except (ValueError, KeyError, TypeError, GEOSException) as exc:
                         provenance["safes_skipped"].append({"safe": name, "reason": str(exc)})
                         continue
@@ -608,6 +640,8 @@ def discover_parquet(
     for key, text in [
         ("safes_without_imagettes", "SAFEs without an imagette list"),
         ("safes_skipped", "SAFEs skipped (unusable footprint or imagette list)"),
+        ("content_dates_from_name", "SAFEs whose ContentDate ends before it starts (times "
+         "taken from the SAFE name)"),
         ("imagettes_unavailable", "imagettes whose file is not in the archive (IW/EW/SM: scenes)"),
         ("missing_files", "daily parquet files missing"),
     ]:

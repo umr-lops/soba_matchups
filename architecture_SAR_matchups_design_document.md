@@ -544,7 +544,9 @@ In a container, bind the KNMI tree at its real path and use that path as
   (`cmems_not_buoys_left_out`), the CMEMS platforms already read elsewhere with the reason
   (`NDBC station in NCEI`, `TAO site`, `TAO site T0N140W (WMO number)`, ...), the CMEMS
   platforms read from another region, and the files the CMEMS index lists but the disk lacks.
-  Files with no wind record in the requested days are in `reference_files_skipped`.
+  Files with no wind record in the requested days are in `reference_files_skipped`, as are the
+  altimeter and SWOT files that cannot be opened (a damaged file); a file that opens but is
+  wrong still stops the run.
   `schema_version` is 24: IW, EW and SM points also carry `sar_incidence_angle_uncertainty`
   and `sar_elevation_angle_uncertainty` (degrees), s1-geometry's empirical uncertainty of the
   angles (68th percentile of the difference to ESA L2 OCN angles). Since 23, IW, EW and SM

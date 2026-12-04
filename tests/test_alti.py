@@ -120,6 +120,66 @@ def test_reader_rejects_incompatible_files(tmp_path, change, message):
         read(write(tmp_path, ds), source)
 
 
+BROKEN = "ESACCI-SEASTATE-L2P-SWH-Jason-3-20260629T130500-fv01.nc"
+
+
+def test_reader_marks_an_unopenable_file_skippable_but_not_a_wrong_one(tmp_path):
+    """A file that is not NetCDF can be skipped; a readable file with wrong units still stops."""
+    from soba_matchups.adapters import SkippableReference
+
+    path = tmp_path / BROKEN
+    path.write_bytes(b"\x89HDF\r\n\x1a\n" + b"damaged" * 20)  # HDF5 signature, then garbage
+    with pytest.raises(SkippableReference, match="Unreadable altimeter file"):
+        read(path)
+    ds = alti_dataset()
+    ds["swh"].attrs["units"] = "cm"
+    with pytest.raises(ValueError, match="units") as caught:
+        read(write(tmp_path, ds))
+    assert not isinstance(caught.value, SkippableReference)
+    with pytest.raises(FileNotFoundError):
+        read(tmp_path / "missing" / FILE)
+
+
+def alti_recipe(local_recipe, good=True):
+    """A CCI recipe over one day holding the good file (if asked) and a damaged one."""
+    root = local_recipe.parent
+    folder = root / "cci" / "data/satellite/altimeter/l2p/jason-3/2026/180"
+    folder.mkdir(parents=True)
+    if good:
+        alti_dataset().to_netcdf(folder / FILE)
+    (folder / BROKEN).write_bytes(b"\x89HDF\r\n\x1a\n" + b"damaged" * 20)
+    recipe = root / "alti.toml"
+    recipe.write_text(
+        local_recipe.read_text()
+        .replace('instrument = "hscat"', 'instrument = "alti"')
+        .replace('platform = "hy-2b"', 'platform = "cci"')
+        .replace('resolution = "25km"', 'resolution = "l2p"')
+        .replace('reference_root = "reference"', 'reference_root = "cci"')
+        .replace("time_tolerance_minutes = 1", "time_tolerance_minutes = 30")
+        .replace('output_dir = "result"', 'output_dir = "alti_result"')
+    )
+    return recipe
+
+
+def test_run_skips_an_unopenable_file_and_lists_it(local_recipe):
+    from soba_matchups.cli import main
+
+    recipe = alti_recipe(local_recipe)
+    assert main(["run", "--recipe", str(recipe)]) == 0
+    manifest = json.loads((local_recipe.parent / "alti_result" / "manifest.json").read_text())
+    assert manifest["reference_files"] == 1 and manifest["stac_items"] > 0
+    (entry,) = manifest["reference_files_skipped"]
+    assert entry["path"].endswith(BROKEN) and len(entry["sha256"]) == 64
+    assert "Unreadable altimeter file" in entry["reason"]
+
+
+def test_run_is_refused_when_every_altimeter_file_is_unopenable(local_recipe, capsys):
+    from soba_matchups.cli import main
+
+    assert main(["run", "--recipe", str(alti_recipe(local_recipe, good=False))]) == 2
+    assert "No usable reference file" in capsys.readouterr().err
+
+
 def test_reader_keeps_a_pass_without_any_wave_height_as_a_file_with_no_points(tmp_path):
     ds = alti_dataset()
     ds.attrs["time_coverage_end"] = "2026-06-29T12:05:04Z"

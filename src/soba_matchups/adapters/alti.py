@@ -1,4 +1,5 @@
-"""Altimeter wave heights (CCI Sea State L2P, CMEMS wave L3), read like the KNMI and SWOT cells."""
+"""Altimeter wave heights (CCI Sea State L2P, C3S interim L2P, CMEMS wave L3), read like the
+KNMI and SWOT cells."""
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -66,6 +67,21 @@ CMEMS_MISSIONS = {
     "sentinel-6a": (("s6a",), "s6a_lr", "Sentinel-6A"),
     "swot-nadir": (("swon",), "swot", "SWOT Nadir"),
 }
+# C3S wave L2P interim: the CCI Sea State L2P files of the C3S service (same names, variables and
+# units), written as the days arrive. Folders sit directly under the root, one per mission
+# generation; the files carry no swh_uncertainty. CryoSat-2 is split in two folders (2e, 2f) of
+# different days, so a mission lists every folder it can have.
+C3S_MISSIONS = {
+    "cfosat": (("cfosat",), "CFOSAT", "CFOSAT"),
+    "cryosat-2": (("cryosat-2e", "cryosat-2f"), "CryoSat-2", "CryoSat-2"),
+    "jason-3": (("jason-3g",), "Jason-3", "Jason-3"),
+    "saral": (("saralf",), "SARAL", "SARAL"),
+    "sentinel-3a": (("sentinel-3_a",), "Sentinel-3_A", "Sentinel-3 A"),
+    "sentinel-3b": (("sentinel-3_b",), "Sentinel-3_B", "Sentinel-3 B"),
+    "sentinel-6a": (("sentinel-6_a_g01",), "Sentinel-6_A", "Sentinel-6 A"),
+    "swot": (("swot",), "SWOT", "SWOT"),
+}
+C3S_FIELDS = [name for name in FIELDS if name != "swh_uncertainty"]
 CMEMS_FIELDS = ["VAVH", "VAVH_UNFILTERED", "WIND_SPEED"]
 CMEMS_UNITS = {"VAVH": "m", "VAVH_UNFILTERED": "m", "WIND_SPEED": "m s-1"}
 # The NRT files before mid-2020 (2020-01 to 2020-08 depending on the mission) have no
@@ -97,6 +113,19 @@ _PRODUCTS = {
         "optional": set(),
         "measured": ["swh", "swh_adjusted", "swh_denoised"],
         "release_in_label": True,
+    },
+    "C3S altimeters": {
+        "missions": C3S_MISSIONS,
+        "name": _CCI_NAME,
+        "level": "L2P",
+        "lon": "lon",
+        "lat": "lat",
+        "fields": C3S_FIELDS,
+        "integer": INTEGER_FIELDS,
+        "units": {k: v for k, v in UNITS.items() if k in C3S_FIELDS},
+        "optional": set(),
+        "measured": ["swh", "swh_adjusted", "swh_denoised"],
+        "release_in_label": False,
     },
     "CMEMS altimeters": {
         "missions": CMEMS_MISSIONS,
@@ -139,10 +168,16 @@ def product_suffix(refs):
     return f"_V{majors.pop()}"
 
 
-def _mission_folder(root, folders, layouts):
-    """Return the one existing folder of a mission under the root, or None if it has none."""
+def _mission_folder(root, folders, layouts, several=False):
+    """Return the one existing folder of a mission under the root, or None if it has none.
+
+    With several=True return the list of every existing folder instead (C3S splits a mission
+    over folders of different days).
+    """
     candidates = [root.joinpath(*layout, f) for layout in layouts for f in folders]
     existing = [c for c in candidates if c.is_dir()]
+    if several:
+        return existing
     if len(existing) > 1:
         raise ValueError(f"Several folders for one mission: {[str(c) for c in existing]}")
     return existing[0] if existing else None
@@ -214,33 +249,37 @@ def fallback_imagette(imagette, reference, tolerance_minutes):
 def find_files(recipe):
     """List the files of every mission that start in the requested days (stop_date exclusive).
 
-    CCI files sit in one folder per mission, year and day of year; CMEMS files in one folder per
-    mission, year and month. A file belongs to the day it starts on, so points after midnight
-    stay with their file and a file starting the day before the first requested day is not read.
+    CCI and C3S files sit in one folder per mission, year and day of year (C3S directly under
+    the root, a mission possibly in several folders); CMEMS files in one folder per mission,
+    year and month. A file belongs to the day it starts on, so points after midnight stay with
+    their file and a file starting the day before the first requested day is not read.
     """
     cmems = recipe.platform == "cmems"
-    spec = _PRODUCTS["CMEMS altimeters" if cmems else "CCI altimeters"]
+    c3s = recipe.platform == "c3s"
+    spec = _PRODUCTS["CMEMS altimeters" if cmems else "C3S altimeters" if c3s else "CCI altimeters"]
     paths = []
     for folders, token, _ in spec["missions"].values():
         if cmems:
             folders = tuple(f"cmems_obs-wave_glo_phy-swh_nrt_{f}-l3_PT1S" for f in folders)
-        base = _mission_folder(recipe.reference_root, folders, [()] if cmems else LAYOUTS)
+        found = _mission_folder(
+            recipe.reference_root, folders, [()] if cmems or c3s else LAYOUTS, several=c3s
+        )
         # A mission that is absent from the root is skipped; the root must hold at least one.
-        if base is None:
-            continue
-        day = recipe.start_date
-        while day < recipe.stop_date:
-            if cmems:
-                directory = base / str(day.year) / day.strftime("%m")
-                pattern = f"global_vavh_l3_rt_{token}_{day:%Y%m%d}T*.nc"
-            else:
-                directory = base / str(day.year) / day.strftime("%j")
-                pattern = "ESACCI-SEASTATE-L2P-SWH-*.nc"
-            for path in sorted(directory.glob(pattern)):
-                match = spec["name"].fullmatch(path.name)
-                if match is not None and match["token"] == token and path.is_file():
-                    paths.append(path)
-            day += timedelta(days=1)
+        bases = found if c3s else [found]
+        for base in filter(None, bases):
+            day = recipe.start_date
+            while day < recipe.stop_date:
+                if cmems:
+                    directory = base / str(day.year) / day.strftime("%m")
+                    pattern = f"global_vavh_l3_rt_{token}_{day:%Y%m%d}T*.nc"
+                else:
+                    directory = base / str(day.year) / day.strftime("%j")
+                    pattern = "ESACCI-SEASTATE-L2P-SWH-*.nc"
+                for path in sorted(directory.glob(pattern)):
+                    match = spec["name"].fullmatch(path.name)
+                    if match is not None and match["token"] == token and path.is_file():
+                        paths.append(path)
+                day += timedelta(days=1)
     if cmems:
         # A time slot can be generated several times; the latest generation is the one kept.
         latest = {}
@@ -259,11 +298,12 @@ def find_files(recipe):
 def read_reference(path, *, expected_source, expected_resolution):
     """Load one altimeter file: keep the position and time of every point that has a wave height.
 
-    The recipe's source is "CCI altimeters" or "CMEMS altimeters"; the file's own source is
-    "<mission> altimeter", taken from its name and checked against its platform attribute. The
-    values are not kept in memory; "fields_at" reads them back for the points that matched. The
-    file has no cell grid, so each point is its own row. A pass with no wave height at all (over
-    land or ice) is kept as a file with no points, so that the run records it as read.
+    The recipe's source is "CCI altimeters", "C3S altimeters" or "CMEMS altimeters"; the file's
+    own source is "<mission> altimeter", taken from its name and checked against its platform
+    attribute. The values are not kept in memory; "fields_at" reads them back for the points that
+    matched. The file has no cell grid, so each point is its own row. A pass with no wave height
+    at all (over land or ice) is kept as a file with no points, so that the run records it as
+    read.
     """
     path = Path(path)
     spec = _PRODUCTS.get(expected_source)

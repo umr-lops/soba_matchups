@@ -235,7 +235,12 @@ def test_two_altimeter_products_are_registered_and_cci_missions_have_unique_name
         "1 Hz",
         "CMEMS_WAV_L3_ALTI_VAVH",
     )
-    assert {k[1] for k in REFERENCE_PRODUCTS if k[0] == "alti"} == {"cci", "cmems"}
+    assert REFERENCE_PRODUCTS[("alti", "c3s", "l2p")] == (
+        "C3S altimeters",
+        "1 Hz",
+        "C3S_WAVE_L2P_INTERIM",
+    )
+    assert {k[1] for k in REFERENCE_PRODUCTS if k[0] == "alti"} == {"cci", "cmems", "c3s"}
     assert len({m[1] for m in MISSIONS.values()}) == len(MISSIONS)
     assert len({m[2] for m in MISSIONS.values()}) == len(MISSIONS)
 
@@ -535,3 +540,57 @@ def test_cmems_reader_still_requires_the_wave_heights(tmp_path):
     ds = cmems_dataset().drop_vars("VAVH_UNFILTERED")
     with pytest.raises(ValueError, match="Unsupported altimeter variables"):
         read(write(tmp_path, ds, CMEMS_FILE), source="CMEMS altimeters")
+
+
+def c3s_tree(tmp_path, files):
+    """Create empty files at {folder under the C3S root: [names]}; return a C3S recipe."""
+    root = tmp_path / "c3s"
+    for folder, names in files.items():
+        (root / folder).mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (root / folder / name).touch()
+    return SimpleNamespace(reference_root=root, platform="c3s", **DAY)
+
+
+def test_c3s_find_files_reads_folders_directly_under_the_root_and_both_cryosat_folders(tmp_path):
+    from soba_matchups.adapters.alti import find_files
+
+    jason = "ESACCI-SEASTATE-L2P-SWH-Jason-3-20260629T010000-fv01.nc"
+    cryo = "ESACCI-SEASTATE-L2P-SWH-CryoSat-2-20260629T020000-fv01.nc"
+    recipe = c3s_tree(
+        tmp_path,
+        {
+            "jason-3g/2026/180": [jason],
+            "cryosat-2e/2026/180": [cryo],  # one mission, two folders: only one has the day
+            "cryosat-2f/2026/181": ["ESACCI-SEASTATE-L2P-SWH-CryoSat-2-20260630T020000-fv01.nc"],
+            "saralf/2026/180": [],  # a folder with no file that day
+        },
+    )
+    assert sorted(p.name for p in find_files(recipe)) == [cryo, jason]
+    # A day held by the second CryoSat-2 folder is found there.
+    second = c3s_tree(
+        tmp_path / "b", {"cryosat-2f/2026/180": [cryo], "cryosat-2e/2026/180": []}
+    )
+    assert [p.name for p in find_files(second)] == [cryo]
+
+
+def test_c3s_find_files_needs_a_file_in_the_requested_days(tmp_path):
+    from soba_matchups.adapters.alti import find_files
+
+    with pytest.raises(ValueError, match="No altimeter files"):
+        find_files(c3s_tree(tmp_path, {"jason-3g/2026/100": []}))
+
+
+def test_c3s_files_have_no_uncertainty_and_the_product_label_has_no_release(tmp_path):
+    from soba_matchups.adapters.alti import C3S_FIELDS, product_suffix
+
+    ds = alti_dataset()
+    del ds["swh_uncertainty"]
+    ref = read(write(tmp_path, ds), source="C3S altimeters")
+    assert ref["fields"] == C3S_FIELDS and "swh_uncertainty" not in ref["fields"]
+    assert ref["integer_fields"] == {"swh_quality_level", "swh_rejection_flags"}
+    assert ref["release_in_label"] is False and product_suffix([ref]) == ""
+    # A CCI recipe still wants the uncertainty variable.
+    with pytest.raises(ValueError, match="variables"):
+        (tmp_path / "b").mkdir()
+        read(write(tmp_path / "b", ds), source=SOURCE)

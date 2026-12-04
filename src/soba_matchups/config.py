@@ -25,6 +25,7 @@ REFERENCE_PRODUCTS = {
     ("karin", "swot", "2km"): ("SWOT KaRIn", "2 km", "PODAAC_SWOT_KARIN_L2_WINDWAVE"),
     ("alti", "cci", "l2p"): ("CCI altimeters", "1 Hz", "ESACCI_SEASTATE_L2P"),
     ("alti", "cmems", "l3"): ("CMEMS altimeters", "1 Hz", "CMEMS_WAV_L3_ALTI_VAVH"),
+    ("alti", "c3s", "l2p"): ("C3S altimeters", "1 Hz", "C3S_WAVE_L2P_INTERIM"),
     # NDBC buoys (NCEI), TAO moorings, and the CMEMS in situ platforms in neither; each file
     # keeps its own source ("NDBC buoy", "TAO mooring", "CMEMS in situ").
     ("buoy", "ndbc-tao-cmems", "point"): ("Buoys", "point", "INSITU_NDBC_TAO_CMEMS_WIND"),

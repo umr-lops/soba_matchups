@@ -86,7 +86,7 @@ day, SAR product type and SAR mode:
 ```
 
 `<collection>` is the SWOT release (`d0`, `d2`, recipe `swot_release` in lower case), the
-scatterometer family (`hscat`, `ascat`) or the altimeter product (`cci`, `cmems`).
+scatterometer family (`hscat`, `ascat`) or the altimeter product (`cci`, `c3s`, `cmems`).
 `<product_type>` and `<mode>` are the recipe `product_type` and `sar_mode` in lower case.
 
 Outside Airflow, a per-day recipe writes the same tree: its `output_dir` holds `{day}`
@@ -127,6 +127,7 @@ Product label by recipe:
 | `ascat` / `metop-c` / `12.5km` | `KNMI_ASCAT_METOPC_12P5KM` |
 | `karin` / `swot` / `2km` | `PODAAC_SWOT_KARIN_L2_WINDWAVE_<release>`, for example `PODAAC_SWOT_KARIN_L2_WINDWAVE_D2`: the release the run read (recipe key `swot_release`); the CRID (`PGD2`, `PID2`) and file version of each granule are in `reference_version` |
 | `alti` / `cci` / `l2p` | `ESACCI_SEASTATE_L2P_V<release>`, for example `ESACCI_SEASTATE_L2P_V5` (all CCI altimeter missions of the root) |
+| `alti` / `c3s` / `l2p` | `C3S_WAVE_L2P_INTERIM` (all C3S altimeter missions of the root; no release in the label) |
 | `alti` / `cmems` / `l3` | `CMEMS_WAV_L3_ALTI_VAVH` (all CMEMS altimeter missions of the root; no release in the label) |
 | `buoy` / `ndbc-tao-cmems` / `point` | `INSITU_NDBC_TAO_CMEMS_WIND` (NDBC buoys, TAO moorings and the CMEMS in situ buoys in neither) |
 
@@ -218,8 +219,8 @@ SAR Matchup draft and do not claim compliance with it.
 | `sarmatchup:sar_instrument_mode` | `WV`, `IW`, `EW` or `SM`, from the SAFE name (an `S1_` to `S6_` beam name is `SM`). |
 | `sarmatchup:sar_product_type` | `OCN` |
 | `sarmatchup:sar_safe` | Full parent SAFE name. |
-| `sarmatchup:other_instrument` | Reference source, for example `HY-2B HSCAT` or `SWOT KaRIn`. For the CCI and CMEMS altimeters, the missions of the Item joined by ` + `, for example `Jason-3 altimeter + Sentinel-3 A altimeter`. For buoys, the sources of the Item joined the same way, among `NDBC buoy`, `TAO mooring` and `CMEMS in situ`. |
-| `sarmatchup:other_type` | `scatterometer` for ASCAT and HSCAT, `altimeter` for SWOT KaRIn and the CCI and CMEMS altimeters, `in_situ` for buoys. |
+| `sarmatchup:other_instrument` | Reference source, for example `HY-2B HSCAT` or `SWOT KaRIn`. For the CCI, C3S and CMEMS altimeters, the missions of the Item joined by ` + `, for example `Jason-3 altimeter + Sentinel-3 A altimeter`. For buoys, the sources of the Item joined the same way, among `NDBC buoy`, `TAO mooring` and `CMEMS in situ`. |
+| `sarmatchup:other_type` | `scatterometer` for ASCAT and HSCAT, `altimeter` for SWOT KaRIn and the CCI, C3S and CMEMS altimeters, `in_situ` for buoys. |
 | `sarmatchup:other_geometry_type` | `MultiPoint`: the reference observations are points, given by `ref_lon` and `ref_lat`, not a swath outline. |
 | `sarmatchup:searching_window_hours` | Time tolerance in hours, applied on each side of the acquisition interval. |
 | `sarmatchup:lib_version` | `soba_matchups` version. |
@@ -244,9 +245,9 @@ Each object in `sarmatchup:matchups` describes one reference granule.
 | --- | --- |
 | `reference_asset` | Key of this granule in `assets`. |
 | `reference_file` | Original granule file name. |
-| `reference_source` | Validated `source` attribute (KNMI); `SWOT KaRIn` for SWOT; `<mission> altimeter` for CCI and CMEMS, one per reference file; the mission is the file's `platform` attribute, for example `Sentinel-3 A altimeter` (CCI) or `HaiYang-2B altimeter` (CMEMS). Buoys: `NDBC buoy`, `TAO mooring` or `CMEMS in situ`. |
-| `reference_version` | KNMI: `software_identification_wind` attribute, as a string. SWOT: processing level and version from the file name, for example `PID0_01`. CCI: dataset release from the file's `references` attribute and the `fv` number of the name, for example `v4.0_fv01`. CMEMS: product release from the file's `product_version` attribute and the generation stamp of the name, for example `v6.0_g20241221T050553`. Buoys: the program that wrote the file (`get_ncei_data 0.1.0`, `get_tao_data 0.1.0`), or for CMEMS in situ the channel and format, for example `013_030 history format 2.0`. |
-| `reference_resolution` | KNMI: `pixel_size_on_horizontal` attribute, for example `12.5 km`. SWOT: the recipe's resolution, `2 km`, since the file has no such attribute. CCI and CMEMS: `1 Hz`, the sampling of the points. Buoys: `point`. |
+| `reference_source` | Validated `source` attribute (KNMI); `SWOT KaRIn` for SWOT; `<mission> altimeter` for CCI, C3S and CMEMS, one per reference file; the mission is the file's `platform` attribute, for example `Sentinel-3 A altimeter` (CCI) or `HaiYang-2B altimeter` (CMEMS). Buoys: `NDBC buoy`, `TAO mooring` or `CMEMS in situ`. |
+| `reference_version` | KNMI: `software_identification_wind` attribute, as a string. SWOT: processing level and version from the file name, for example `PID0_01`. CCI: dataset release from the file's `references` attribute and the `fv` number of the name, for example `v4.0_fv01`. C3S: the same, for example `v5.0_fv01`. CMEMS: product release from the file's `product_version` attribute and the generation stamp of the name, for example `v6.0_g20241221T050553`. Buoys: the program that wrote the file (`get_ncei_data 0.1.0`, `get_tao_data 0.1.0`), or for CMEMS in situ the channel and format, for example `013_030 history format 2.0`. |
+| `reference_resolution` | KNMI: `pixel_size_on_horizontal` attribute, for example `12.5 km`. SWOT: the recipe's resolution, `2 km`, since the file has no such attribute. CCI, C3S and CMEMS: `1 Hz`, the sampling of the points. Buoys: `point`. |
 | `reference_platform` | Buoys only: the station, site or platform code, for example `41046`, `T0N140W`, `6200001`. |
 | `reference_platform_type` | Buoys only: the CMEMS platform type code, `MO` (moored) for NDBC and TAO, and for CMEMS that of the file name, `MO` or `DB` (drifting). |
 | `points` | Matched observations, section 8. |
@@ -309,6 +310,11 @@ The SAR angle fields (incidence, elevation, heading, heading uncertainty, subswa
 | `swh_quality_level` | Quality of the wave height: 0 undefined, 1 bad, 2 acceptable, 3 good. Original integer. |
 | `swh_rejection_flags` | Flags raised when the quality level was lowered, original integer bit mask: 1 too few valid values, 2 validity, 4 sea ice, 8 rms outlier, 16 outlier test. |
 | `sea_ice_fraction` | Fraction of sea ice in the water, 1. |
+
+### ALTI C3S fields
+
+The C3S interim files are CCI Sea State L2P files, written as the days arrive. A point has the CCI
+fields above except `swh_uncertainty`, which the files do not carry.
 
 ### ALTI CMEMS fields
 
@@ -498,7 +504,7 @@ recorded, never used to filter. Where a reference differs:
   PID0 to PID2 at cycle 059 pass 130 (2026-11-17), so a pass can be in D0 and in D2, and each
   release is matched by its own run into its own folder (section 2). The CRID and version of
   each granule are in `reference_version`, for example `PGD2_01` or `PID2_01`.
-- **ALTI (CCI and CMEMS):** all points inside the footprint are kept. If none is inside, the
+- **ALTI (CCI, C3S and CMEMS):** all points inside the footprint are kept. If none is inside, the
   tool keeps one point: among those within 30 km of the imagette's OSW cell centre (for an IW or
   EW scene, the centroid of its footprint) and inside
   the time window, the one closest in time to the imagette midpoint, over all missions and files.

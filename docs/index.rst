@@ -68,6 +68,25 @@ one at high latitude (see the design document). Every mode reads ``daily_parquet
 which does not list SM products yet (its producer drops them): until it does, an SM run finds no
 product and warns in the log and in ``discovery.warning``.
 
+RCM
+---
+
+Set ``sar_platform = "rcm"`` to match RADARSAT Constellation Mission scenes instead of
+Sentinel-1 (``examples/rcm.toml``). The SAR side comes from the EODMS daily parquet files only
+(``sar_parquet_root``, ``rcm_<YYYY-MM-DD>.parquet``); nothing is opened. ``product_type`` is
+required, ``"GRD"`` or ``"SLC"`` (RCM has no L2 OCN), ``sar_missions`` lists ``RCM1``, ``RCM2``
+and ``RCM3``, and every beam is read unless ``sar_beams`` (``fnmatch`` patterns such as
+``["SC50M*", "SCLN*"]``) narrows them; ``sar_mode`` and ``sar_archive_layout`` are refused.
+``sar_archive_root`` may be a list, since the local RCM archive spans two roots
+(``rcm-<n>/<beam>/<year>/<doy>/<title>``). One Item per matched product, named
+``<title>__<PRODUCT>.json``, its beam as ``sarmatchup:sar_instrument_mode``. Repeats of one
+acquisition segment under other orders are left out (``discovery.duplicates_dropped``). The
+points' heading, incidence and elevation come from ``s1-geometry``'s RCM model. It reads the
+footprint, the catalogue pass direction and the beam. Incidence and elevation use a profile
+calibrated for each beam: a beam without one leaves them null, and a point more than 10 degrees
+of latitude outside its beam's calibration data has ``sar_angles_extrapolated`` set. Nothing is
+validated above 57 degrees of latitude.
+
 Many days on Slurm
 ------------------
 

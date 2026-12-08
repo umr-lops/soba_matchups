@@ -37,6 +37,8 @@ One collection per product type and mode:
 | `sar-matchups-ew-ocn` | Sentinel-1 EW L2 OCN | scene (one SAFE) | Items implemented; no collection document |
 | `sar-matchups-sm-ocn` | Sentinel-1 SM L2 OCN | scene (one SAFE) | Items implemented; no collection document |
 | `sar-matchups-wv-slc` | Sentinel-1 WV L1 SLC | imagette | Items implemented; no collection document |
+| `sar-matchups-rcm-grd` | RCM L1 GRD, every beam | scene (one product) | Items implemented; no collection document |
+| `sar-matchups-rcm-slc` | RCM L1 SLC, every beam | scene (one product) | Items implemented; no collection document |
 
 An IW, EW or SM OCN product holds one measurement file for the whole scene, so the scene plays
 the part of the imagette: one Item per matched SAFE, with no `imagette_index`. A run reads one
@@ -48,6 +50,42 @@ attribute, which says `SM`, so every SM product is dropped. Until the producer i
 run finds no product; it says so in `discovery.warning` and in the log, so that an empty result
 is not taken for a period without SM acquisitions. The SM path was tested on the older
 `daily_parquet_files` folder, which lists SM products in the same row layout.
+
+### RCM
+
+`sar_platform = "rcm"` reads the **RADARSAT Constellation Mission** instead of Sentinel-1
+(`sentinel-1`, the default). Everything comes from the EODMS daily parquet files
+(`sar_parquet_root`, `rcm_<YYYY-MM-DD>.parquet`, one row per catalogue product): the title, the
+acquisition start and end, the four-corner footprint and the pass direction. No product is
+opened. A run reads one product type, `GRD` or `SLC` (RCM has
+no L2 OCN product, so `product_type` is required), from the satellites in `sar_missions`
+(`RCM1`, `RCM2`, `RCM3`), and **every beam**: SC50M, SCLN, SC30M, SC100M, SCSD, 3M, 5M, 16M,
+QP, FSL and others. `sar_beams`, a list of `fnmatch` patterns such as `["SC50M*", "SCLN*"]`,
+narrows them. `sar_mode` and `sar_archive_layout` are Sentinel-1 keys that an RCM recipe
+refuses. The beam is each Item's `sarmatchup:sar_instrument_mode`, so a collection holds all
+beams of one type. A product title reads:
+
+```
+RCM2_OK2266695_PK2487505_7_SC30MD_20230320_235803_HH_HV_GRD
+<satellite>_OK<order>_PK<product>_<part>_<beam>_<datatake date>_<time>_<polarizations>_<type>
+```
+
+- **Repeats:** EODMS lists one acquisition segment once per order, so about a fifth of the
+  rows repeat another's satellite, beam, start, end, polarizations and type under other order
+  and product numbers. One product is kept per segment: the one in the local archive, then the
+  lowest product and part number. The others are listed in `discovery.duplicates_dropped` as
+  `{"product", "kept"}`. Segments of different lengths over the same ground (orders cut
+  differently) are different products and give different Items.
+- **Footprints:** the catalogue gives one four-corner polygon, never cut. A scene across the
+  dateline has vertices on both sides of 180° (2.5% of the rows). Its longitudes are made
+  continuous and it is split at ±180° into two pieces, so the Item geometry is cut like a
+  Sentinel-1 one. A footprint around a pole, or one that crosses itself (0.2% of the rows, near
+  the poles), is left out and listed in `discovery.safes_skipped`.
+- **Archive:** `sar_archive_root` may be one folder or a list, searched in order, since the
+  local RCM archive spans two: `/legacy/project/cersat/public/provider/csa/satellite/l1/rcm`
+  and `/scale/project/lops-siam-sarscat/provider/csa/satellite/l1/rcm`, filed
+  `rcm-<n>/<beam, lower case>/<YYYY>/<DOY>/<title>/`. It holds about 1% of the catalogue (GRD).
+  Products it lacks are matched and listed in `discovery.imagettes_unavailable`.
 
 
 - One run reads one product type. A run or a collection never mixes types: the OCN
@@ -83,11 +121,13 @@ day, SAR product type and SAR mode:
     swot/d2/2026-11-20/ocn/iw/      SWOT KaRIn release D2 (PGD2 + PID2), IW L2 OCN
     scat/hscat/2025-02-03/grd/iw/   HSCAT, IW L1 GRD
     alti/cci/2025-02-03/ocn/wv/     CCI altimeters, WV L2 OCN
+    scat/hscat/2025-09-10/grd/rcm/  HSCAT, RCM L1 GRD (every beam)
 ```
 
 `<collection>` is the SWOT release (`d0`, `d2`, recipe `swot_release` in lower case), the
 scatterometer family (`hscat`, `ascat`) or the altimeter product (`cci`, `c3s`, `cmems`).
-`<product_type>` and `<mode>` are the recipe `product_type` and `sar_mode` in lower case.
+`<product_type>` and `<mode>` are the recipe `product_type` and `sar_mode` in lower case; for
+RCM, whose mode is each product's beam, `<mode>` is `rcm`.
 
 Outside Airflow, a per-day recipe writes the same tree: its `output_dir` holds `{day}`
 (e.g. `<root>/swot/d2/{day}/ocn/iw`), `soba_matchups listing` writes one `run-day` line per day
@@ -99,6 +139,7 @@ whose folder does not exist yet, and each line runs one day (a Slurm job-array t
 ```
 <SAFE name without .SAFE>__IMG<NNN>__<PRODUCT>.json     WV: one Item per imagette
 <SAFE name without .SAFE>__<PRODUCT>.json               IW, EW, SM: one Item per scene
+<RCM product title>__<PRODUCT>.json                     RCM: one Item per scene
 ```
 
 Example (SAFE `S1B_WV_OCN__2SSV_20200101T011231_20200101T012925_019616_02512F_8F63`,
@@ -133,6 +174,9 @@ Product label by recipe:
 
 An IW scene matched to HY-2B HSCAT is named
 `S1A_IW_OCN__2SDH_20250415T070725_20250415T070754_058764_0747A0_F658__KNMI_HSCAT_HY2B_25KM.json`.
+
+An RCM GRD scene matched to HY-2B HSCAT is named
+`RCM2_OK2266695_PK2487505_7_SC30MD_20230320_235803_HH_HV_GRD__KNMI_HSCAT_HY2B_25KM.json`.
 
 The same WV imagette matched to SWOT is named
 `S1D_WV_OCN__2SSV_20260622T213558_20260622T214335_003354_005E47_1F38__IMG010__PODAAC_SWOT_KARIN_L2_WINDWAVE_PID0.json`.
@@ -195,11 +239,11 @@ The same Item with only `stac_version` set to `1.1.0` also passes (one Item test
 | `type` | `Feature` |
 | `stac_version` | `1.0.0` |
 | `stac_extensions` | `[]`. No extension schema is claimed. |
-| `id` | `local_` plus a SHA-256 of the SAFE name and the measurement file's path inside the SAFE. Deterministic and unique per imagette. Not a CDSE UUID, and not equal to the file name. For an IW, EW or SM scene, a SHA-256 of the SAFE name and `scene`, so the id does not depend on whether the archive was given. |
+| `id` | `local_` plus a SHA-256 of the SAFE name and the measurement file's path inside the SAFE. Deterministic and unique per imagette. Not a CDSE UUID, and not equal to the file name. For an IW, EW or SM scene, a SHA-256 of the SAFE name and `scene`, so the id does not depend on whether the archive was given; for an RCM scene, the same with the product title. |
 | `geometry` | Imagette footprint in WGS84, `Polygon` or `MultiPolygon`. Positions are `[longitude, latitude]`, the GeoJSON order that STAC requires. |
 | `bbox` | `[west, south, east, north]`, the bounds of `geometry`. |
 | `properties.datetime` | `null`. The interval is in `start_datetime` and `end_datetime`. |
-| `properties.start_datetime`, `end_datetime` | Imagette acquisition interval, UTC, from the `firstMeasurementTime` and `lastMeasurementTime` attributes of the OCN file (in parquet mode, the imagette's `ContentDate` in `WVImagettes`). For an IW, EW or SM scene, the product's `ContentDate` in the daily parquet file. |
+| `properties.start_datetime`, `end_datetime` | Imagette acquisition interval, UTC, from the `firstMeasurementTime` and `lastMeasurementTime` attributes of the OCN file (in parquet mode, the imagette's `ContentDate` in `WVImagettes`). For an IW, EW or SM scene, the product's `ContentDate` in the daily parquet file; for an RCM scene, its EODMS `acquisitionStartDate` and `acquisitionEndDate`. |
 | `assets` | Source files, see section 9. |
 | `links` | `[]`. No catalogue or collection URL is invented. |
 
@@ -215,10 +259,10 @@ SAR Matchup draft and do not claim compliance with it.
 
 | Field | Meaning |
 | --- | --- |
-| `sarmatchup:sar_platform` | SAR platform, for example `sentinel-1a`. |
-| `sarmatchup:sar_instrument_mode` | `WV`, `IW`, `EW` or `SM`, from the SAFE name (an `S1_` to `S6_` beam name is `SM`). |
-| `sarmatchup:sar_product_type` | `OCN` |
-| `sarmatchup:sar_safe` | Full parent SAFE name. |
+| `sarmatchup:sar_platform` | SAR platform, for example `sentinel-1a`, or `rcm-1`, `rcm-2`, `rcm-3`. |
+| `sarmatchup:sar_instrument_mode` | `WV`, `IW`, `EW` or `SM`, from the SAFE name (an `S1_` to `S6_` beam name is `SM`). RCM: the beam of the product title, for example `SC50MB` or `SCLNA`. |
+| `sarmatchup:sar_product_type` | `OCN`, `SLC` or `GRD` (RCM: `SLC` or `GRD`). |
+| `sarmatchup:sar_safe` | Full parent SAFE name; for RCM, the product title. |
 | `sarmatchup:other_instrument` | Reference source, for example `HY-2B HSCAT` or `SWOT KaRIn`. For the CCI, C3S and CMEMS altimeters, the missions of the Item joined by ` + `, for example `Jason-3 altimeter + Sentinel-3 A altimeter`. For buoys, the sources of the Item joined the same way, among `NDBC buoy`, `TAO mooring` and `CMEMS in situ`. |
 | `sarmatchup:other_type` | `scatterometer` for ASCAT and HSCAT, `altimeter` for SWOT KaRIn and the CCI, C3S and CMEMS altimeters, `in_situ` for buoys. |
 | `sarmatchup:other_geometry_type` | `MultiPoint`: the reference observations are points, given by `ref_lon` and `ref_lat`, not a swath outline. |
@@ -227,10 +271,10 @@ SAR Matchup draft and do not claim compliance with it.
 | `sarmatchup:n_coloc_points` | Number of retained associations across all granule groups. |
 | `sarmatchup:delta_diff_time_minutes_min`, `_max` | Smallest and largest signed point time difference in this Item. |
 | `sarmatchup:imagette_index` | Imagette number from the measurement file name. WV only: absent from an IW, EW or SM Item (a scene). |
-| `sarmatchup:measurement_name` | Name of the imagette NetCDF file. For an IW, EW or SM scene, the `-ocn-` NetCDF file of the archive SAFE, or `null` when the archive was not given or does not hold it. |
-| `sarmatchup:polarization` | The product's polarizations, from the SAFE name: `VV` or `HH` (single, `SV` / `SH`; every WV product), `VV+VH` or `HH+HV` (dual, `DV` / `DH`; most IW and EW products), or the one channel of a partial dual-polarization product (`HH`, `VV`, `HV`, `VH` in the name). An OCN product is processed on the co-polarization (the first one). |
-| `sarmatchup:sar_orbit_direction` | IW, EW and SM only: the pass direction the SAR angles rest on, `ascending` or `descending` (`null` when there is none). Absent from WV Items. |
-| `sarmatchup:sar_orbit_direction_source` | IW, EW and SM only: `slice motion` (checked by the datatake's other slices) or `catalogue` (the `orbitDirection` attribute alone, unchecked; see section 8). Absent from WV Items. |
+| `sarmatchup:measurement_name` | Name of the imagette NetCDF file. For an IW, EW or SM scene, the `-ocn-` NetCDF file of the archive SAFE, or `null` when the archive was not given or does not hold it. Always `null` for a GRD, SLC or RCM scene, whose product holds one image per polarization. |
+| `sarmatchup:polarization` | The product's polarizations, from the SAFE name: `VV` or `HH` (single, `SV` / `SH`; every WV product), `VV+VH` or `HH+HV` (dual, `DV` / `DH`; most IW and EW products), or the one channel of a partial dual-polarization product (`HH`, `VV`, `HV`, `VH` in the name). An OCN product is processed on the co-polarization (the first one). RCM: the channels of the title joined by `+`, for example `HH+HV`, `CH+CV` (compact polarization) or `HH+HV+VH+VV`. |
+| `sarmatchup:sar_orbit_direction` | IW, EW, SM and RCM only: the pass direction the SAR angles (RCM: the edge distances) rest on, `ascending` or `descending` (`null` when there is none). Absent from WV Items. |
+| `sarmatchup:sar_orbit_direction_source` | IW, EW, SM and RCM only: `slice motion` (checked by the datatake's other slices) or `catalogue` (the `orbitDirection` attribute alone, unchecked; see section 8). Always `catalogue` for RCM. Absent from WV Items. |
 | `sarmatchup:matchups` | Array of granule groups, section 7. |
 
 `sarmatchup:n_coloc_points` counts associations, not distinct coordinates. Two
@@ -272,7 +316,7 @@ can have two groups in an Item: a CMEMS history file and its monthly file, for e
 | `sar_incidence_angle` | Incidence angle of the SAR acquisition at the point, in degrees from the local vertical. Computed by the `s1-geometry`. |
 | `sar_elevation_angle` | Off-nadir angle measured at the satellite, in degrees (the ESA OCN convention), from `s1-geometry`. It is not an angle at the point, and it is not 90 degrees minus the incidence. |
 | `sar_ground_heading` | Heading of the SAR track at the point, in degrees clockwise from north, from `s1-geometry`. |
-| `sar_ground_heading_uncertainty` | Uncertainty of the heading in degrees. WV: the p95 of the `s1-geometry` WV heading error, 0.4. IW, EW, SM: the library's latitude- and hemisphere-dependent uncertainty of its IW heading model at the point. |
+| `sar_ground_heading_uncertainty` | Uncertainty of the heading in degrees. WV: the p95 of the `s1-geometry` WV heading error, 0.4. IW, EW, SM: the library's latitude- and hemisphere-dependent uncertainty of its IW heading model at the point. RCM: 0.15, `null` above 57° of latitude (section 8). |
 | `sar_wv_subswath` | WV subswath of the imagette the model placed the point on, 1 or 2. It agrees with the `wv1` or `wv2` in the measurement file name; a point where it or the imagette number disagrees gets null angles. WV only: absent from IW, EW and SM points, which the incidence and elevation angles place across the swath. |
 | `sar_distance_to_along_track_edge` | IW, EW, SM only. Distance in m from the point to the nearer along-track edge of the scene footprint (the near or far range line), great circle on a sphere of radius 6371008.8 m, the footprint's edges straight between its four corners. `null` when the point has no SAR angles' geometry (outside the footprint). |
 | `sar_distance_to_cross_track_edge` | IW, EW, SM only. Distance in m from the point to the nearer cross-track edge (the first or last line), computed the same way. |
@@ -483,6 +527,47 @@ The incidence is missing where the library could not invert the footprint (IW 20
 products) or, for SM, still read another direction (5 products). The angles are recorded as the
 model gives them, never clipped.
 
+### SAR fields of an RCM scene
+
+RCM points carry the same fields as IW, EW and SM points plus `sar_angles_extrapolated`, all
+from `s1-geometry`'s RCM model (`s1_geometry.rcm`, `estimate_rcm_angles`). It needs the four
+catalogue corners, the catalogue pass direction and the beam of the title, nothing else. It was
+validated against the annotations of 1,689 RCM L1 products (3 satellites, 39 beams, up to 57°
+of latitude).
+
+- **Heading:** the flight direction is the footprint's along-track edges, the family most
+  parallel to RCM's ground track, so it does not depend on the vertex order. At each point the
+  model adds the turn across the swath from the converging meridians. Error against the L1
+  geolocation grid: 0.08° RMSE over every sampled point. `sar_ground_heading_uncertainty` is
+  0.15 (its p95), and `null` above 57° of latitude, where nothing is validated.
+- **Incidence and elevation:** each beam has a cubic profile across the swath (0 on the near
+  range line, 1 on the far one), calibrated on the L1 annotations: 0.08° RMSE for incidence
+  and 0.07° for elevation, leave-one-product-out, on the 9 beams with 50 or more products.
+  `sar_incidence_angle_uncertainty` and `sar_elevation_angle_uncertainty` are that RMSE for the
+  point's beam, `null` for a beam with fewer than 5 calibration products. A beam with no
+  profile (39 have one; on 2025-09-10 only SC100MHVC/HVD lacked it) leaves both angles `null`,
+  and the product is listed in `manifest.sar_angles.errors`.
+- **`sar_angles_extrapolated`:** `true` when the point lies more than 10° of latitude outside
+  its beam's calibration data, `false` otherwise, `null` without incidence. The incidence error
+  grows with latitude, and 36% of the catalogue lies above 67°. On 2025-09-10, 48% of matched
+  points were extrapolated and 57% were above 57°.
+- **`sar_angles_coarse`** is `false` whenever there are angles. The coarse estimate belongs to
+  the Sentinel-1 model.
+- **The catalogue's `incidenceAngle` is not used.** It is one value per beam *mode*, not per
+  scene: 52 for both SC50MA (18.9–46.1° across the swath) and SC50MC (34.2–54.9°), and 0 on
+  every SC50ME product.
+- **Edge distances:** `sar_distance_to_along_track_edge` and `sar_distance_to_cross_track_edge`
+  are computed as for IW, EW and SM. The along-track edges are the ones the RCM model picked.
+- **Points with null angles:** the model works in a flat frame tangent at the scene's centre.
+  At high latitude that frame departs from the footprint's straight lon/lat edges, so a point
+  just inside the footprint can fall outside the model's own footprint. Such a point keeps its
+  edge distances, its angles are null, and the product is listed in `manifest.sar_angles.errors`.
+  On 2025-09-10 this happened to 26 of 21,807 points, all above 62°.
+- **No rejection:** the pass direction comes from the catalogue alone (an RCM product has no
+  datatake slices to check it against). No scene is rejected on the Sentinel-1 footprint
+  reading, so `scenes_rejected_geometry` stays empty. A product without a pass direction or
+  without four corners keeps null fields and is listed in `manifest.sar_angles.errors`.
+
 ### Matching rule
 
 ```
@@ -491,7 +576,7 @@ imagette_start - tolerance < observation_time < imagette_end + tolerance
 
 For every reference, an observation matches when it is inside this time window and strictly
 inside the footprint of the same imagette. For IW, EW and SM the imagette is the scene: its footprint
-and its `ContentDate` interval. The dateline is not a footprint boundary: a cell at
+and its `ContentDate` interval; for RCM, its footprint and acquisition start and end. The dateline is not a footprint boundary: a cell at
 179.9° and a cell at -179.9° both match a footprint that straddles it. Quality and ice flags are
 recorded, never used to filter. Where a reference differs:
 
@@ -517,7 +602,7 @@ recorded, never used to filter. Where a reference differs:
 
 | Key | Points to | Role | Type | Checksum |
 | --- | --- | --- | --- | --- |
-| `sar` | The imagette NetCDF in the SAR archive. For an IW, EW or SM scene, its NetCDF when the archive holds it; otherwise the SAFE folder (no `type`), or the bare SAFE name when no archive was given | `data` | `application/x-netcdf` | none |
+| `sar` | The imagette NetCDF in the SAR archive. For an IW, EW or SM scene, its NetCDF when the archive holds it; otherwise the SAFE folder (no `type`), or the bare SAFE name when no archive was given. For an RCM scene, its product folder when the archive holds it, otherwise its title (no `type`) | `data` | `application/x-netcdf` | none |
 | `sar_manifest` | The SAFE `manifest.safe` | `metadata` | `application/xml` | `sarmatchup:sha256` |
 | `reference_001`, `reference_002`, ... | Each contributing reference granule | `data` | `application/x-netcdf`, `application/gzip` for `.nc.gz`, or `application/vnd.apache.parquet` for the buoy station-years | `sarmatchup:sha256` |
 
@@ -547,7 +632,12 @@ In a container, bind the KNMI tree at its real path and use that path as
   Files with no wind record in the requested days are in `reference_files_skipped`, as are the
   altimeter and SWOT files that cannot be opened (a damaged file); a file that opens but is
   wrong still stops the run.
-  `schema_version` is 24: IW, EW and SM points also carry `sar_incidence_angle_uncertainty`
+  `schema_version` is 25: the manifest gives `sar_platform` (`sentinel-1` or `rcm`), and an
+  RCM run (section 1) records `sar_mode` `null`, `discovery.source` `eodms_daily_parquet`,
+  `discovery.sar_beams`, `discovery.duplicates_dropped` (the repeats of one acquisition segment
+  left out, each with the product kept) and `discovery.sar_archive_root` as a list. RCM points
+  carry `sar_angles_extrapolated` (section 8). Since 24,
+  IW, EW and SM points also carry `sar_incidence_angle_uncertainty`
   and `sar_elevation_angle_uncertainty` (degrees), s1-geometry's empirical uncertainty of the
   angles (68th percentile of the difference to ESA L2 OCN angles). Since 23, IW, EW and SM
   points carry `sar_angles_coarse`, true when the

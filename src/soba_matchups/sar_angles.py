@@ -1,8 +1,9 @@
 """SAR incidence, elevation and ground heading of matched points, from the s1-geometry library.
 
 The library works from the product footprint alone and needs no orbit file: for WV one ring per
-imagette, in time order; for an IW, EW or SM scene its four corners. A product it cannot handle
-never stops a run: its points get null angles and the product is named in the manifest.
+imagette, in time order; for an IW, EW or SM scene its four corners; for an RCM scene its four
+corners, pass direction and beam. A product it cannot handle never stops a run: its points get
+null angles and the product is named in the manifest.
 """
 
 import logging
@@ -52,6 +53,16 @@ EARTH_RADIUS_M = 6371008.8
 # WV points also say which subswath the imagette is on; IW, EW and SM points do not carry the
 # field (their incidence and elevation angles place them across the swath).
 WV_FIELDS = {**FIELDS, "sar_wv_subswath": "WV subswath of the imagette, 1 or 2"}
+# RCM points also say when their incidence and elevation come from a beam profile used more than
+# 10 degrees of latitude outside the products it was calibrated on.
+RCM_FIELDS = {
+    **SCENE_FIELDS,
+    "sar_angles_extrapolated": (
+        "RCM only: true when the point lies more than 10 degrees of latitude outside the"
+        " calibration data of its beam's s1-geometry profile, false otherwise; null without"
+        " incidence"
+    ),
+}
 # The model fits the track on the two subswath chains, so it needs two imagettes of each.
 MIN_IMAGETTES = 4
 # Largest relative difference between the swath width the library measured and the scene's own
@@ -152,21 +163,24 @@ def _signed_area(ring):
     return sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1])) / 2
 
 
-def _corners_by_role(corners, direction):
+def _corners_by_role(corners, direction, bearing=None):
     """Return the four corners as (last-near, first-near, first-far, last-far) for a pass.
 
     The range lines (near and far, along the flight) are the pair of opposite edges most
     parallel to the flight, whose bearing is s1-geometry's heading for this pass direction at
-    the footprint's mean latitude. The bearing only has to be within 45 degrees, which keeps
-    the roles right near the turning latitude, where the heading model is extrapolated. Near
-    range is the range line on the left, the radar looking right of the flight; first and last
-    follow the flight. Positions are taken on a plane tangent at the footprint's centre.
+    the footprint's mean latitude, unless bearing (degrees) gives it. The bearing only has to
+    be within 45 degrees, which keeps the roles right near the turning latitude, where the
+    heading model is extrapolated. Near range is the range line on the left, the radar looking
+    right of the flight; first and last follow the flight. Positions are taken on a plane
+    tangent at the footprint's centre.
     """
-    from s1_geometry import heading_from_lat
-
     lat0 = float(np.mean([y for _, y in corners]))
     lon0 = float(np.mean([x for x, _ in corners]))
-    bearing = np.radians(heading_from_lat(lat0, direction))
+    if bearing is None:
+        from s1_geometry import heading_from_lat
+
+        bearing = heading_from_lat(lat0, direction)
+    bearing = np.radians(bearing)
     flight = np.array([np.sin(bearing), np.cos(bearing)])
     right = np.array([np.cos(bearing), -np.sin(bearing)])
     # Local east/north in km, each vertex scaled by the cosine of its own latitude.
@@ -442,6 +456,83 @@ def add_scene_angles(name, corners, mode, points, orbit_direction=None):
             else f"the footprint reads as {seen_as} while the pass is {direction}"
         )
         problems.append(f"{untrusted} of {len(points)} points: {reason}; incidence left null")
+    return _report(name, "; ".join(problems)) if problems else None
+
+
+def add_rcm_angles(name, corners, beam, points, orbit_direction=None):
+    """Write the SAR angle fields of an RCM scene's points in place; return the problem, or None.
+
+    corners are the scene's four catalogue corners, longitudes continuous across 180; beam is the
+    beam of the product title (for example SC50MB) and orbit_direction the catalogue's pass
+    direction. s1-geometry's RCM model (s1_geometry.rcm) reads the flight direction off the
+    footprint's along-track edges: the heading at each point adds the meridian convergence across
+    the swath, and is validated to 57 degrees of latitude (its uncertainty is null beyond).
+    Incidence and elevation come from the beam's calibrated profile across the swath, with its
+    leave-one-product-out uncertainty; a beam without a profile leaves them null and is reported.
+    The edge distances take the along-track edges the model chose. A point outside the footprint
+    keeps null fields without being reported; one inside it that the model places outside its
+    own (it works on a flat frame tangent at the scene's centre, which departs from straight
+    lon/lat edges at high latitude) keeps its edge distances and is reported.
+    """
+    for point in points:
+        point.update({key: None for key in RCM_FIELDS})
+    if not points:
+        return None
+    if not corners or len(corners) != 4:
+        return _report(name, f"the footprint has {len(corners or [])} corners, not 4; no angles")
+    if orbit_direction not in ("ascending", "descending"):
+        return _report(name, "no pass direction in the catalogue; no angles")
+    try:
+        from s1_geometry import estimate_rcm_angles, load_rcm_profiles, rcm_footprint
+
+        scene = rcm_footprint(corners, orbit_direction)
+        ring = _corners_by_role(corners, orbit_direction, bearing=scene.heading_deg)
+        profiles = load_rcm_profiles()
+    except Exception as exc:  # the library raises ValueError; any failure leaves null
+        return _report(name, f"{type(exc).__name__}: {exc}")
+    footprint = Polygon(ring)
+    middle = float(np.mean([lon for lon, _ in ring]))
+    failures, outside_model = {}, 0
+    for point in points:
+        lon = middle + ((point["ref_lon"] - middle + 180) % 360 - 180)
+        if not footprint.covers(Point(lon, point["ref_lat"])):
+            continue
+        along, across = edge_distances_m(ring, lon, point["ref_lat"])
+        point["sar_distance_to_along_track_edge"] = _finite(along)
+        point["sar_distance_to_cross_track_edge"] = _finite(across)
+        try:
+            angles = estimate_rcm_angles(
+                corners, lon, point["ref_lat"], orbit_direction, beam,
+                on_outside="nan", profiles=profiles,
+            )
+        except Exception as exc:  # the library raises ValueError
+            text = f"{type(exc).__name__}: {exc}"
+            failures[text] = failures.get(text, 0) + 1
+            continue
+        if not np.isfinite(angles.heading_deg):
+            outside_model += 1
+            continue
+        point["sar_ground_heading"] = _finite(angles.heading_deg)
+        point["sar_ground_heading_uncertainty"] = _finite(angles.heading_uncertainty_deg)
+        incidence = _finite(angles.incidence_deg)
+        if incidence is None:
+            continue
+        point["sar_incidence_angle"] = incidence
+        point["sar_elevation_angle"] = _finite(angles.elevation_deg)
+        point["sar_incidence_angle_uncertainty"] = _finite(angles.incidence_uncertainty_deg)
+        point["sar_elevation_angle_uncertainty"] = _finite(angles.elevation_uncertainty_deg)
+        point["sar_angles_coarse"] = False
+        point["sar_angles_extrapolated"] = bool(angles.extrapolated)
+    problems = [f"{n} of {len(points)} points: {t}" for t, n in failures.items()]
+    if outside_model:
+        problems.append(
+            f"{outside_model} of {len(points)} points inside the footprint lie outside"
+            " s1-geometry's RCM footprint; their angles are null"
+        )
+    if beam not in profiles:
+        # A beam the archive gave no calibration products for: expected, not a failure.
+        text = f"beam {beam} has no s1-geometry profile; incidence and elevation left null"
+        return _report(name, "; ".join([text, *problems]), warning=not problems)
     return _report(name, "; ".join(problems)) if problems else None
 
 

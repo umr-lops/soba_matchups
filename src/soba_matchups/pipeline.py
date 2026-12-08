@@ -12,15 +12,23 @@ from soba_matchups.adapters import SkippableReference, alti, buoy, scat, swot
 from soba_matchups.config import REFERENCE_PRODUCTS
 from soba_matchups.distance_to_coast import DistanceToCoast
 from soba_matchups.sar_angles import (
+    RCM_FIELDS as RCM_ANGLE_FIELDS,
     SCENE_FIELDS as SCENE_ANGLE_FIELDS,
     WV_FIELDS as WV_ANGLE_FIELDS,
     add_angles,
+    add_rcm_angles,
     add_scene_angles,
     library_version,
     scene_geometry_problem,
     subswath_of,
 )
 from soba_matchups.output import file_identity, imagette_item, publish
+from soba_matchups.rcm_parquet import (
+    SCENE_MAPPING as RCM_SCENE_MAPPING,
+    SCENE_TIME_SOURCE as RCM_SCENE_TIME_SOURCE,
+    decode_rcm_name,
+    discover_rcm,
+)
 from soba_matchups.sar_parquet import (
     IMAGETTE_MAPPING,
     SCENE_MAPPING,
@@ -93,6 +101,54 @@ SCENE_LIMITATIONS = [
     "Scenes whose measurement file is not in the archive are matched and listed as unavailable.",
     "Parquet files and references use SHA256.",
 ]
+# RCM (sar_platform "rcm"): the scene comes from the EODMS daily parquet files alone.
+RCM_LIMITATIONS = [
+    "SAR metadata comes from the EODMS daily parquet files; no product is opened, nothing is"
+    " fetched.",
+    "One RCM product is one scene and one Item: its catalogue footprint (four corners, split at"
+    " the dateline when it crosses it) and its acquisition start and end. Every beam of the"
+    " product type is read unless sar_beams narrows them; the beam is the Item's instrument mode.",
+    "The catalogue lists one acquisition segment once per order: one product is kept per"
+    " satellite, beam, start, end, polarizations and type (the one in the archive, then the"
+    " lowest product number) and the others are listed in discovery.duplicates_dropped.",
+    "Footprints are polygons in longitude/latitude with straight edges, as for Sentinel-1;"
+    " a footprint around a pole, or not one valid polygon once its longitudes are made"
+    " continuous, is left out and listed in discovery.safes_skipped.",
+    "SAR angles come from s1-geometry's RCM model (s1_geometry.rcm) and the footprint, the"
+    " catalogue pass direction (sarmatchup:sar_orbit_direction, unchecked) and the beam alone."
+    " The heading is the footprint's along-track direction plus the meridian convergence across"
+    " the swath, validated against the L1 annotations to 57 degrees of latitude (0.08 degree"
+    " RMSE); beyond, sar_ground_heading_uncertainty is null.",
+    "sar_incidence_angle and sar_elevation_angle come from a per-beam profile across the swath"
+    " calibrated on L1 annotations (to 57 degrees of latitude); their uncertainty is the beam's"
+    " leave-one-product-out RMSE (null below 5 calibration products). A beam without a profile"
+    " leaves them null and is listed in sar_angles.errors; sar_angles_extrapolated marks points"
+    " more than 10 degrees of latitude outside the beam's calibration data. The catalogue's"
+    " incidenceAngle is not used: it is one value per beam mode, not the scene's.",
+    "sar_distance_to_along_track_edge and sar_distance_to_cross_track_edge are great-circle"
+    " distances (sphere of radius 6371008.8 m) to the footprint's straight-lined edges, whose"
+    " roles are those of s1-geometry's RCM model.",
+    "The local RCM archive holds a small part of the catalogue: scenes it lacks are matched and"
+    " listed as unavailable.",
+    "Parquet files and references use SHA256.",
+]
+
+# RCM point fields whose meaning differs from Sentinel-1's (s1_geometry.rcm).
+RCM_UNITS = {
+    "sar_ground_heading_uncertainty": (
+        "degrees: RCM, s1-geometry's RCM heading uncertainty (0.15, the p95 of its error against"
+        " the L1 geolocation grid); null above 57 degrees of latitude, where it is not validated"
+    ),
+    "sar_incidence_angle_uncertainty": (
+        "degrees: RCM, the leave-one-product-out RMSE of the beam's s1-geometry profile; null"
+        " for a beam with fewer than 5 calibration products"
+    ),
+    "sar_elevation_angle_uncertainty": (
+        "degrees: RCM, the leave-one-product-out RMSE of the beam's s1-geometry profile; null"
+        " for a beam with fewer than 5 calibration products"
+    ),
+    "sar_angles_coarse": "always false for RCM when there are angles, null without",
+}
 
 # Per SAR source: how imagettes are tied to footprints, where their times come from, and the
 # known limitations copied into the manifest.
@@ -104,6 +160,7 @@ SOURCE_RULES = {
     ),
     "parquet": (IMAGETTE_MAPPING, TIME_SOURCE, PARQUET_LIMITATIONS),
     "scenes": (SCENE_MAPPING, SCENE_TIME_SOURCE, SCENE_LIMITATIONS),
+    "rcm": (RCM_SCENE_MAPPING, RCM_SCENE_TIME_SOURCE, RCM_LIMITATIONS),
 }
 
 logger = logging.getLogger(__name__)
@@ -193,11 +250,32 @@ def run(recipe):
     start = iso(min(ref["coverage_start"] for ref in refs) - delta - precision)
     end = iso(max(ref["coverage_end"] for ref in refs) + delta + precision)
     from_parquet = recipe.sar_parquet_root is not None
-    # IW, EW and SM are matched per scene (one OCN product, one Item), from the parquet files.
-    source = "scenes" if recipe.sar_mode != "WV" else "parquet" if from_parquet else "archive"
+    rcm = recipe.sar_platform == "rcm"
+    # IW, EW and SM are matched per scene (one OCN product, one Item), from the parquet files;
+    # so is RCM, from the EODMS ones.
+    source = (
+        "rcm"
+        if rcm
+        else "scenes"
+        if recipe.sar_mode != "WV"
+        else "parquet"
+        if from_parquet
+        else "archive"
+    )
     mapping, time_source, sar_limitations = SOURCE_RULES[source]
-    unit = "scene" if source == "scenes" else "imagette"
-    if from_parquet:
+    unit = "imagette" if recipe.sar_mode == "WV" else "scene"
+    if rcm:
+        products, discovery = discover_rcm(
+            start,
+            end,
+            recipe.sar_missions,
+            recipe.sar_parquet_root,
+            recipe.sar_archive_root,
+            product_type=recipe.product_type,
+            beams=recipe.sar_beams,
+        )
+        verify_inputs = verify_parquet_inputs
+    elif from_parquet:
         products, discovery = discover_parquet(
             start,
             end,
@@ -238,10 +316,13 @@ def run(recipe):
 
     # Stage 1 tests each whole SAFE; stage 2 tests each imagette on its own footprint and clock.
     for product in products:
-        fields = decode_safe_name(product["Name"])
-        if fields["producttype"] != recipe.product_type or fields["mode"] != recipe.sar_mode:
+        # An RCM product's mode is its beam: every beam is read unless sar_beams narrows them.
+        fields = (decode_rcm_name if rcm else decode_safe_name)(product["Name"])
+        if fields["producttype"] != recipe.product_type or (
+            not rcm and fields["mode"] != recipe.sar_mode
+        ):
             raise ValueError(
-                f"SAR product {product['Name']} does not match the {recipe.sar_mode}"
+                f"SAR product {product['Name']} does not match the {recipe.sar_mode or 'RCM'}"
                 f" {recipe.product_type} request"
             )
         candidates = [
@@ -257,7 +338,9 @@ def run(recipe):
         if not any(len(indices) for _, indices in candidates):
             safes_without_candidates += 1
             continue
-        if recipe.sar_mode != "WV":
+        # The rejection reads the footprint with the Sentinel-1 model; RCM has its own, which
+        # picks the along-track edges itself and needs no such check.
+        if recipe.sar_mode != "WV" and not rcm:
             problem = scene_geometry_problem(
                 product.get("SceneRing"),
                 product.get("OrbitDirection"),
@@ -363,6 +446,14 @@ def run(recipe):
                     expected.append((imagette["index"], subswath_of(imagette["Name"])))
         if recipe.sar_mode == "WV":
             error = add_angles(product["Name"], product.get("WVFootprint"), flat, expected)
+        elif rcm:
+            error = add_rcm_angles(
+                product["Name"],
+                product.get("SceneRing"),
+                fields["mode"],
+                flat,
+                product.get("OrbitDirection"),
+            )
         else:
             error = add_scene_angles(
                 product["Name"],
@@ -387,13 +478,15 @@ def run(recipe):
             raise ValueError(f"Input changed during processing: {ref['path']}")
     # The manifest records the recipe, inputs, counts, matching rules and known limitations.
     manifest = {
-        "schema_version": 24,
+        "schema_version": 25,
         "status": "success" if items else "no_matches",
         "created_utc": iso(datetime.now(timezone.utc)),
         "library": "soba_matchups",
         "library_version": __version__,
         "resolved_recipe": recipe.resolved(),
         "recipe_input": file_identity(recipe.path),
+        "sar_platform": recipe.sar_platform,
+        # None for RCM: each Item's mode is its product's beam.
         "sar_mode": recipe.sar_mode,
         "discovery": discovery,
         "reference_coverage": [
@@ -462,9 +555,15 @@ def run(recipe):
             **{
                 k: f"{v}; null when unavailable"
                 for k, v in (
-                    WV_ANGLE_FIELDS if recipe.sar_mode == "WV" else SCENE_ANGLE_FIELDS
+                    RCM_ANGLE_FIELDS
+                    if rcm
+                    else WV_ANGLE_FIELDS
+                    if recipe.sar_mode == "WV"
+                    else SCENE_ANGLE_FIELDS
                 ).items()
             },
+            # RCM: the same fields from s1-geometry's RCM model, whose uncertainties differ.
+            **(RCM_UNITS if rcm else {}),
         },
         "limitations": [
             *sar_limitations,

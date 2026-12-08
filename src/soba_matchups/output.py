@@ -22,6 +22,13 @@ def file_identity(path):
     return {"path": str(path), "sha256": digest.hexdigest(), "bytes": path.stat().st_size}
 
 
+def platform_of(name):
+    """Return the STAC platform of a SAR product name: sentinel-1a (S1A_...) or rcm-2 (RCM2_...)."""
+    if name.startswith("RCM"):
+        return "rcm-" + name[3]
+    return "sentinel-1" + name[2].lower()
+
+
 def imagette_item(product, imagette, fields, groups, tolerance):
     """Build one STAC Item: an imagette plus its matched reference points, grouped by granule.
 
@@ -102,7 +109,7 @@ def imagette_item(product, imagette, fields, groups, tolerance):
             "datetime": None,
             "start_datetime": imagette["ContentDate"]["Start"],
             "end_datetime": imagette["ContentDate"]["End"],
-            "sarmatchup:sar_platform": "sentinel-1" + product["Name"][2].lower(),
+            "sarmatchup:sar_platform": platform_of(product["Name"]),
             "sarmatchup:sar_instrument_mode": fields["mode"],
             "sarmatchup:sar_product_type": fields["producttype"],
             "sarmatchup:sar_safe": product["Name"],

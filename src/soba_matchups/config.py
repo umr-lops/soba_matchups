@@ -43,6 +43,20 @@ SWOT_RELEASES = ("D0", "D2")
 SAR_MODES = ("WV", "IW", "EW", "SM")
 # Placeholder of a per-day recipe's output_dir (see batch.py): replaced by the day, YYYY-MM-DD.
 DAY_FIELD = "{day}"
+# SAR platforms a run can read, one per run (recipe key sar_platform, default sentinel-1). RCM
+# (the RADARSAT Constellation Mission) is read from the EODMS daily parquet files, one scene per
+# product, every beam unless sar_beams narrows them (rcm_parquet.py).
+SAR_PLATFORMS = ("sentinel-1", "rcm")
+S1_MISSIONS = ("S1A", "S1B", "S1C", "S1D")
+# RCM satellites as their product titles name them (RCM1_OK..._GRD), as S1A is for Sentinel-1.
+RCM_MISSIONS = ("RCM1", "RCM2", "RCM3")
+# RCM product types a run can read: there is no RCM L2 OCN product.
+RCM_PRODUCT_TYPES = ("GRD", "SLC")
+# Recipe keys that only an RCM recipe takes.
+RCM_KEYS = {"sar_beams"}
+# Recipe keys that an RCM recipe refuses: its mode is the beam of each product, and its archive
+# has one layout.
+NOT_RCM_KEYS = {"sar_mode", "sar_archive_layout"}
 
 
 @dataclass(frozen=True)
@@ -59,18 +73,31 @@ class Recipe:
     instrument: str
     platform: str
     resolution: str
-    sar_archive_root: Path | None = None
+    # RCM: one or several archive roots, searched in order (the RCM archive spans two).
+    sar_archive_root: Path | tuple[Path, ...] | None = None
     sar_parquet_root: Path | None = None
     distance_to_coast_file: Path | None = None
     cmems_insitu_root: Path | None = None
     swot_release: str | None = None
     product_type: str = "OCN"
-    sar_mode: str = "WV"
-    sar_archive_layout: str = "mpc"
+    # None for RCM: each product's mode is its beam.
+    sar_mode: str | None = "WV"
+    sar_archive_layout: str | None = "mpc"
+    sar_platform: str = "sentinel-1"
+    # RCM only: fnmatch patterns of the beams to read (SC50M*); None reads every beam.
+    sar_beams: tuple[str, ...] | None = None
 
     def resolved(self):
         """Return the recipe as plain values that can be written to JSON."""
-        return {k: str(v) if isinstance(v, (Path, date)) else v for k, v in asdict(self).items()}
+
+        def plain(value):
+            if isinstance(value, (Path, date)):
+                return str(value)
+            if isinstance(value, tuple):
+                return [plain(v) for v in value]
+            return value
+
+        return {k: plain(v) for k, v in asdict(self).items()}
 
 
 def load_recipe(path, day=None):
@@ -101,7 +128,7 @@ def load_recipe(path, day=None):
     # belongs to the buoy reference only (INSTRUMENT_KEYS), checked below.
     extra = {
         "distance_to_coast_file", "product_type", "sar_mode", "sar_archive_layout",
-        *INSTRUMENT_KEYS,
+        "sar_platform", *RCM_KEYS, *INSTRUMENT_KEYS,
     }
     required = set(Recipe.__dataclass_fields__) - {"path"} - optional - extra
     unknown = set(data) - required - optional - extra
@@ -112,13 +139,9 @@ def load_recipe(path, day=None):
     # The SAR metadata comes from the archive, the daily parquet files, or both.
     if not optional & set(data):
         raise ValueError("Recipe needs sar_archive_root, sar_parquet_root, or both")
-    # One run reads one SAR product type: L2 OCN (the default), L1 SLC or L1 GRD. SLC and GRD are
-    # read from the daily parquet files only: the archive source reads the OCN NetCDF headers.
-    data.setdefault("product_type", "OCN")
-    if data["product_type"] not in SAR_PRODUCT_TYPES:
-        raise ValueError(f"product_type must be one of {list(SAR_PRODUCT_TYPES)}")
-    if data["product_type"] in ("SLC", "GRD") and "sar_parquet_root" not in data:
-        raise ValueError(f"product_type {data['product_type']} needs sar_parquet_root")
+    platform = data.setdefault("sar_platform", "sentinel-1")
+    if platform not in SAR_PLATFORMS:
+        raise ValueError(f"sar_platform must be one of {list(SAR_PLATFORMS)}")
     product = (data["instrument"], data["platform"], data["resolution"])
     if any(not isinstance(v, str) for v in product) or product not in REFERENCE_PRODUCTS:
         raise ValueError("Unsupported reference instrument / platform / resolution combination")
@@ -127,6 +150,63 @@ def load_recipe(path, day=None):
             raise ValueError(f"{key} is required for instrument {instrument!r} and only for it")
     if "swot_release" in data and data["swot_release"] not in SWOT_RELEASES:
         raise ValueError(f"swot_release must be one of {list(SWOT_RELEASES)}")
+    if platform == "rcm":
+        _check_rcm(data)
+    else:
+        _check_sentinel1(data)
+    return _finish(path, data)
+
+
+def _check_rcm(data):
+    """Validate the SAR keys of an RCM recipe in place: EODMS daily parquet files, GRD or SLC,
+    every beam or those sar_beams names, one or several archive roots."""
+    if "sar_parquet_root" not in data:
+        raise ValueError(
+            "sar_platform 'rcm' needs sar_parquet_root (the EODMS daily parquet files)"
+        )
+    refused = sorted(NOT_RCM_KEYS & set(data))
+    if refused:
+        raise ValueError(
+            f"sar_platform 'rcm' takes no {refused}: an RCM run reads every beam (sar_beams "
+            "narrows them) and its archive has one layout"
+        )
+    if data.get("product_type") not in RCM_PRODUCT_TYPES:
+        raise ValueError(
+            f"sar_platform 'rcm' needs product_type {' or '.join(RCM_PRODUCT_TYPES)} "
+            "(there is no RCM L2 OCN product)"
+        )
+    data["sar_mode"] = None
+    data["sar_archive_layout"] = None
+    if "sar_beams" in data:
+        beams = data["sar_beams"]
+        if (
+            not isinstance(beams, list)
+            or not beams
+            or any(not isinstance(b, str) or not b.strip() for b in beams)
+            or len(set(beams)) != len(beams)
+        ):
+            raise ValueError("sar_beams must be a list of distinct beam patterns (e.g. 'SC50M*')")
+        data["sar_beams"] = tuple(beams)
+    if "sar_archive_root" in data:
+        roots = data["sar_archive_root"]
+        roots = roots if isinstance(roots, list) else [roots]
+        if not roots or len(set(map(str, roots))) != len(roots):
+            raise ValueError("sar_archive_root must be a path or a list of distinct paths")
+        data["sar_archive_root"] = roots
+    _check_missions(data["sar_missions"], RCM_MISSIONS, "RCM")
+
+
+def _check_sentinel1(data):
+    """Validate the SAR keys of a Sentinel-1 recipe in place (mode, product type, layout)."""
+    if RCM_KEYS & set(data):
+        raise ValueError(f"{sorted(RCM_KEYS & set(data))} is only for sar_platform 'rcm'")
+    # One run reads one SAR product type: L2 OCN (the default), L1 SLC or L1 GRD. SLC and GRD are
+    # read from the daily parquet files only: the archive source reads the OCN NetCDF headers.
+    data.setdefault("product_type", "OCN")
+    if data["product_type"] not in SAR_PRODUCT_TYPES:
+        raise ValueError(f"product_type must be one of {list(SAR_PRODUCT_TYPES)}")
+    if data["product_type"] in ("SLC", "GRD") and "sar_parquet_root" not in data:
+        raise ValueError(f"product_type {data['product_type']} needs sar_parquet_root")
     mode = data.setdefault("sar_mode", "WV")
     if mode not in SAR_MODES:
         raise ValueError(f"sar_mode must be one of {list(SAR_MODES)}")
@@ -150,6 +230,25 @@ def load_recipe(path, day=None):
             "sar_archive_layout 'provider' holds IW and EW OCN products: it needs "
             "sar_mode IW or EW, product_type OCN and sar_parquet_root"
         )
+    _check_missions(data["sar_missions"], S1_MISSIONS, "Sentinel-1")
+
+
+def _check_missions(missions, supported, platform):
+    """Check that sar_missions lists distinct missions of the recipe's platform."""
+    if (
+        not isinstance(missions, list)
+        or not missions
+        or any(not isinstance(m, str) or m not in supported for m in missions)
+        or len(set(missions)) != len(missions)
+    ):
+        raise ValueError(
+            f"sar_missions must contain distinct supported {platform} missions {list(supported)}"
+        )
+
+
+def _finish(path, data):
+    """Check dates and tolerance, make every path absolute (relative to the recipe file at path),
+    check that the inputs exist, and return the Recipe."""
     # Dates may be TOML dates or exact YYYY-MM-DD strings.
     for key in ["start_date", "stop_date"]:
         value = data[key]
@@ -174,35 +273,35 @@ def load_recipe(path, day=None):
         or tolerance > 1440
     ):
         raise ValueError("Time tolerance must be finite and in (0, 1440] minutes")
-    missions = data["sar_missions"]
-    if (
-        not isinstance(missions, list)
-        or not missions
-        or any(not isinstance(m, str) or m not in {"S1A", "S1B", "S1C", "S1D"} for m in missions)
-        or len(set(missions)) != len(missions)
-    ):
-        raise ValueError("sar_missions must contain distinct supported Sentinel-1 missions")
+
+    def absolute(key, value):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{key} must be a nonempty path")
+        return (path.parent / value).resolve()
+
     # Make every path absolute, relative to the recipe file.
     paths = ["reference_root", "output_dir"]
     inputs = ["reference_root"]
     folder_keys = {k for k in INSTRUMENT_KEYS if k.endswith("_root")}
-    for key in sorted((optional | folder_keys) & set(data)):
+    for key in sorted(({"sar_archive_root", "sar_parquet_root"} | folder_keys) & set(data)):
         paths.append(key)
         inputs.append(key)
     for key in paths:
-        if not isinstance(data[key], str) or not data[key].strip():
-            raise ValueError(f"{key} must be a nonempty path")
-        data[key] = (path.parent / data[key]).resolve()
+        # A list only where the platform takes one (RCM: several archive roots).
+        if key == "sar_archive_root" and data["sar_platform"] == "rcm":
+            data[key] = tuple(absolute(key, value) for value in data[key])
+        else:
+            data[key] = absolute(key, data[key])
     if "distance_to_coast_file" in data:
-        value = data["distance_to_coast_file"]
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError("distance_to_coast_file must be a nonempty path")
         # Not required to exist here: the run flags a missing file and carries on.
-        data["distance_to_coast_file"] = (path.parent / value).resolve()
+        data["distance_to_coast_file"] = absolute(
+            "distance_to_coast_file", data["distance_to_coast_file"]
+        )
     # Inputs must exist, and results must never be written inside them.
     for key in inputs:
-        if not data[key].is_dir():
-            raise ValueError(f"{key} directory does not exist: {data[key]}")
-        if data["output_dir"].is_relative_to(data[key]):
-            raise ValueError(f"output_dir must stay outside {key}")
-    return Recipe(path=path, **{**data, "sar_missions": tuple(missions)})
+        for folder in data[key] if isinstance(data[key], tuple) else [data[key]]:
+            if not folder.is_dir():
+                raise ValueError(f"{key} directory does not exist: {folder}")
+            if data["output_dir"].is_relative_to(folder):
+                raise ValueError(f"output_dir must stay outside {key}")
+    return Recipe(path=path, **{**data, "sar_missions": tuple(data["sar_missions"])})

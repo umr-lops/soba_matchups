@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from soba_matchups import __version__
-from soba_matchups.adapters import SkippableReference, alti, buoy, scat, swot
+from soba_matchups.adapters import SkippableReference, alti, buoy, buoy_wv, scat, swot
 from soba_matchups.config import REFERENCE_PRODUCTS
 from soba_matchups.distance_to_coast import DistanceToCoast
 from soba_matchups.sar_angles import (
@@ -166,7 +166,14 @@ SOURCE_RULES = {
 logger = logging.getLogger(__name__)
 
 # One adapter per instrument: it finds the files, reads them and names the point fields.
-ADAPTERS = {"ascat": scat, "hscat": scat, "karin": swot, "alti": alti, "buoy": buoy}
+ADAPTERS = {
+    "ascat": scat,
+    "hscat": scat,
+    "karin": swot,
+    "alti": alti,
+    "buoy": buoy,
+    "buoy_wv": buoy_wv,
+}
 
 
 class NoUsableReference(ValueError):

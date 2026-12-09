@@ -343,8 +343,9 @@ def _read_reference(path, *, expected_source, expected_resolution):
         for key, unit in units.items():
             if ds[key].attrs.get("units") != unit:
                 raise ValueError(f"Unsupported {key} units in {path}")
+        # The case is not compared: CMEMS writes SARAL as both "SARAL-Altika" and "SARAL-AltiKa".
         if (
-            ds.attrs.get("platform") != mission[2]
+            str(ds.attrs.get("platform")).casefold() != mission[2].casefold()
             or ds.attrs.get("processing_level") != spec["level"]
         ):
             raise ValueError(f"Altimeter platform or level does not match its name: {path}")

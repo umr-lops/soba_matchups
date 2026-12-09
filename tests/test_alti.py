@@ -602,6 +602,23 @@ def test_cmems_reader_still_requires_the_wave_heights(tmp_path):
         read(write(tmp_path, ds, CMEMS_FILE), source="CMEMS altimeters")
 
 
+@pytest.mark.parametrize("platform", ["SARAL-Altika", "SARAL-AltiKa"])
+def test_cmems_reader_accepts_both_spellings_of_the_saral_platform(tmp_path, platform):
+    ds = cmems_dataset()
+    ds.attrs["platform"] = platform
+    name = CMEMS_FILE.replace("_j3_", "_al_")
+    ref = read(write(tmp_path, ds, name), source="CMEMS altimeters")
+    assert ref["flat"].tolist() == [0, 1, 2, 3]
+    assert ref["source"] == "SARAL-Altika altimeter"  # written as the mission table spells it
+
+
+def test_cmems_reader_still_refuses_another_platform_in_a_file(tmp_path):
+    ds = cmems_dataset()
+    ds.attrs["platform"] = "Jason-2"
+    with pytest.raises(ValueError, match="platform or level"):
+        read(write(tmp_path, ds, CMEMS_FILE), source="CMEMS altimeters")
+
+
 def c3s_tree(tmp_path, files):
     """Create empty files at {folder under the C3S root: [names]}; return a C3S recipe."""
     root = tmp_path / "c3s"

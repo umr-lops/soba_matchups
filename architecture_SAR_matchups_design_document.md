@@ -171,7 +171,7 @@ Product label by recipe:
 | `alti` / `c3s` / `l2p` | `C3S_WAVE_L2P_INTERIM` (all C3S altimeter missions of the root; no release in the label) |
 | `alti` / `cmems` / `l3` | `CMEMS_WAV_L3_ALTI_VAVH` (all CMEMS altimeter missions of the root; no release in the label) |
 | `buoy` / `ndbc-tao-cmems` / `point` | `INSITU_NDBC_TAO_CMEMS_WIND` (NDBC buoys, TAO moorings and the CMEMS in situ buoys in neither) |
-| `buoy_wv` / `cmems-cersat` / `point` | `INSITU_CMEMS_WAVE_CERSAT` (the wave buoys of the CERSAT/SIAM daily files of the CMEMS in situ wave collection) |
+| `buoy_waves` / `cmems-cersat` / `point` | `INSITU_CMEMS_WAVE_CERSAT` (the wave buoys of the CERSAT/SIAM daily files of the CMEMS in situ wave collection) |
 
 An IW scene matched to HY-2B HSCAT is named
 `S1A_IW_OCN__2SDH_20250415T070725_20250415T070754_058764_0747A0_F658__KNMI_HSCAT_HY2B_25KM.json`.
@@ -409,7 +409,7 @@ Which buoys are read:
 
 ### Wave buoy fields (CMEMS in situ waves, CERSAT/SIAM)
 
-Reference `buoy_wv`, separate from the wind buoys. `reference_root` is the `wind_wave` folder of the
+Reference `buoy_waves`, separate from the wind buoys. `reference_root` is the `wind_wave` folder of the
 CERSAT provider tree: `rep/<year>/<day of year>/cmems_wave_*.parquet` (reprocessed) and
 `nrt/<year>/<day of year>/cmems_wave_*.parquet` (near real time). A daily file holds every platform
 of the day, so it is one reference granule and the platform is a field of each point. Every

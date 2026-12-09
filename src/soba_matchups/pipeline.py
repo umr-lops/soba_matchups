@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from soba_matchups import __version__
-from soba_matchups.adapters import SkippableReference, alti, buoy, buoy_wv, scat, swot
+from soba_matchups.adapters import SkippableReference, alti, buoy, buoy_waves, scat, swot
 from soba_matchups.config import REFERENCE_PRODUCTS
 from soba_matchups.distance_to_coast import DistanceToCoast
 from soba_matchups.sar_angles import (
@@ -172,7 +172,7 @@ ADAPTERS = {
     "karin": swot,
     "alti": alti,
     "buoy": buoy,
-    "buoy_wv": buoy_wv,
+    "buoy_waves": buoy_waves,
 }
 
 
@@ -188,7 +188,9 @@ def reference_inputs(recipe, skipped=None):
     """
     adapter = ADAPTERS[recipe.instrument]
     paths = adapter.find_files(recipe)
-    if len({p.name for p in paths}) != len(paths):
+    # The reprocessed and near real time wave buoy trees name their files alike; the path differs.
+    repeated = len({p.name for p in paths}) != len(paths)
+    if repeated and not getattr(adapter, "REPEATED_NAMES", False):
         raise ValueError("Repeated reference filenames; select one unambiguous product bundle")
     # An adapter whose files span more than the requested days (buoy station-years) reads them
     # through a reader bound to the recipe; the others read each file on its own.

@@ -27,13 +27,15 @@ from soba_matchups.adapters import SkippableReference, scat
 
 logger = logging.getLogger(__name__)
 
-POLICY = "buoy_wv_local_ocn_imagette_v1"
+POLICY = "buoy_waves_local_ocn_imagette_v1"
 TYPE = "in_situ"
 RETENTION = (
     "all records with a position and a time, whatever the wave height or its flags; a near real "
     "time record is left out only when a reprocessed record has the same platform, time and level"
 )
 TREES = ("rep", "nrt")
+# A reprocessed and a near real time day file can share a name: the pipeline accepts that here.
+REPEATED_NAMES = True
 # Point fields written to the Items, in output order.
 FIELDS = [
     "platform_id",
@@ -102,9 +104,15 @@ def _plan(recipe):
             folder = _day_folder(recipe, tree, day)
             if not folder.is_dir():
                 continue
-            for path in sorted(folder.glob("cmems_wave_*.parquet")):
-                files[path] = {"tree": tree, "day": day}
-                per_tree[tree] += 1
+            for link in sorted(folder.glob("cmems_wave_*.parquet")):
+                # rep/2025 is a link to nrt/2025 on Datarmor: a file is read once, as what it is.
+                path = link.resolve()
+                if path in files:
+                    continue
+                real = path.parent.parent.parent.name
+                real = real if real in TREES else tree
+                files[path] = {"tree": real, "day": day}
+                per_tree[real] += 1
     return files, {
         "files": per_tree,
         "rule": "a near real time record is left out only when a reprocessed one has the same "

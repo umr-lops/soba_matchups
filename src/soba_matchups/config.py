@@ -30,7 +30,7 @@ REFERENCE_PRODUCTS = {
     # keeps its own source ("NDBC buoy", "TAO mooring", "CMEMS in situ").
     ("buoy", "ndbc-tao-cmems", "point"): ("Buoys", "point", "INSITU_NDBC_TAO_CMEMS_WIND"),
     # Wave buoys: the CERSAT/SIAM daily files of the CMEMS in situ wave collection.
-    ("buoy_wv", "cmems-cersat", "point"): (
+    ("buoy_waves", "cmems-cersat", "point"): (
         "Wave buoys",
         "point",
         "INSITU_CMEMS_WAVE_CERSAT",

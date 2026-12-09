@@ -1,4 +1,4 @@
-"""Wave buoy reference (buoy_wv): daily CERSAT/SIAM files, overlap rule, no filtering, matching.
+"""Wave buoy reference (buoy_waves): daily CERSAT/SIAM files, overlap rule, no filtering, matching.
 
 The synthetic SAR fixture (conftest.local_recipe) has imagette 1 on (0..1 deg, 0..1 deg) at
 2026-06-29 12:00:00-12:00:03 and imagette 2 across the dateline (lat 10..11, lon 179.8..-179.8)
@@ -20,7 +20,7 @@ def stamp(clock, day=DAY):
     return pd.Timestamp(f"{day}T{clock}:00")
 
 
-def write_day(root, tree, day, rows, name="cmems_wave_20260630T000000.parquet"):
+def write_day(root, tree, day, rows, name="cmems_wave_20260629000000.parquet"):
     """Write one daily file; rows are (id, clock, z, lon, lat, swh, flag, vhm0, vhm0_qc)."""
     folder = root / tree / f"{day.year:04d}" / f"{day.timetuple().tm_yday:03d}"
     folder.mkdir(parents=True, exist_ok=True)
@@ -70,7 +70,6 @@ def waves(tmp_path):
             ("cw1300131", "12:00", 1, 0.5, 0.5, 2.4, 0.0, 2.4, 1.0),  # another level: kept
             ("cw3100001", "12:05", 0, 0.4, 0.6, -7999.0, 2.0, -7999.0, 3.0),  # a fill value: kept
         ],
-        name="cmems_wave_20260629T235959.parquet",
     )
     return root
 
@@ -80,14 +79,14 @@ def recipe_for(root, start=DAY, stop="2026-06-30", tolerance=30):
     from soba_matchups.config import Recipe
 
     return Recipe(
-        path=root / "buoy_wv.toml",
+        path=root / "buoy_waves.toml",
         reference_root=root,
         start_date=date.fromisoformat(start),
         stop_date=date.fromisoformat(stop),
         sar_missions=("S1A",),
         time_tolerance_minutes=tolerance,
         output_dir=root.parent / "out",
-        instrument="buoy_wv",
+        instrument="buoy_waves",
         platform="cmems-cersat",
         resolution="point",
         sar_archive_root=root,
@@ -95,7 +94,7 @@ def recipe_for(root, start=DAY, stop="2026-06-30", tolerance=30):
 
 
 def test_both_trees_are_listed_for_the_requested_days_and_one_day_each_side(waves):
-    from soba_matchups.adapters import buoy_wv
+    from soba_matchups.adapters import buoy_waves
 
     day = date.fromisoformat(DAY)
     write_day(
@@ -111,30 +110,34 @@ def test_both_trees_are_listed_for_the_requested_days_and_one_day_each_side(wave
         [("cw1", "23:50", 0, 0.5, 0.5, 1.0, 0.0, 1.0, 1.0)],
     )
     recipe = recipe_for(waves)
-    names = sorted(str(p.relative_to(waves)).split("/cmems")[0] for p in buoy_wv.find_files(recipe))
+    names = sorted(
+        str(p.relative_to(waves)).split("/cmems")[0] for p in buoy_waves.find_files(recipe)
+    )
     assert names == ["nrt/2026/180", "rep/2026/179", "rep/2026/180"]  # 28 June (179) is read
-    selection = buoy_wv.selection(recipe)
+    selection = buoy_waves.selection(recipe)
     assert selection["files"] == {"rep": 2, "nrt": 1}
     assert selection["days_read"] == ["2026-06-28", DAY, "2026-06-30"]
     assert day.timetuple().tm_yday == 180
 
 
 def test_a_run_over_no_file_is_refused(tmp_path):
-    from soba_matchups.adapters import buoy_wv
+    from soba_matchups.adapters import buoy_waves
 
     (tmp_path / "wind_wave").mkdir()
     with pytest.raises(ValueError, match="No buoy wave file"):
-        buoy_wv.find_files(recipe_for(tmp_path / "wind_wave"))
+        buoy_waves.find_files(recipe_for(tmp_path / "wind_wave"))
 
 
 def test_every_record_is_kept_and_the_reprocessed_one_wins_on_the_overlap(waves):
-    from soba_matchups.adapters import buoy_wv
+    from soba_matchups.adapters import buoy_waves
 
     recipe = recipe_for(waves)
-    read = buoy_wv.reader(recipe)
-    paths = {p.parent.parent.parent.name + "/" + p.name: p for p in buoy_wv.find_files(recipe)}
-    rep = read(paths["rep/cmems_wave_20260630T000000.parquet"])
-    nrt = read(paths["nrt/cmems_wave_20260629T235959.parquet"])
+    read = buoy_waves.reader(recipe)
+    paths = {
+        p.parent.parent.parent.name + "/" + p.name: p for p in buoy_waves.find_files(recipe)
+    }  # same file name in both trees
+    rep = read(paths["rep/cmems_wave_20260629000000.parquet"])
+    nrt = read(paths["nrt/cmems_wave_20260629000000.parquet"])
     # Nothing is dropped from the reprocessed file: no Hs, a fill value, a far buoy.
     assert len(rep["time"]) == 5
     values = rep["fields_at"](np.arange(5))
@@ -152,19 +155,19 @@ def test_every_record_is_kept_and_the_reprocessed_one_wins_on_the_overlap(waves)
 
 
 def test_a_file_with_no_record_in_the_days_is_skippable(waves):
-    from soba_matchups.adapters import SkippableReference, buoy_wv
+    from soba_matchups.adapters import SkippableReference, buoy_waves
 
     day = date.fromisoformat("2026-06-30")
     write_day(waves, "rep", day, [("cw1", "12:00", 0, 0.5, 0.5, 1.0, 0.0, 1.0, 1.0)])
     recipe = recipe_for(waves, tolerance=1)
-    read = buoy_wv.reader(recipe)
-    path = next(p for p in buoy_wv.find_files(recipe) if "/181/" in str(p))
+    read = buoy_waves.reader(recipe)
+    path = next(p for p in buoy_waves.find_files(recipe) if "/181/" in str(p))
     with pytest.raises(SkippableReference):
         read(path)
 
 
 def test_the_safe_pass_agrees_with_the_exact_test_and_keeps_strict_bounds():
-    from soba_matchups.adapters import buoy_wv, scat
+    from soba_matchups.adapters import buoy_waves, scat
 
     product = {
         "Id": "test-safe-wv",
@@ -185,15 +188,15 @@ def test_the_safe_pass_agrees_with_the_exact_test_and_keeps_strict_bounds():
         "lat": np.full(6, 0.5),
     }
     expected = scat.match_cells(product, reference, 30)
-    assert list(buoy_wv.match_safe(product, reference, 30)) == list(expected) == [2]
+    assert list(buoy_waves.match_safe(product, reference, 30)) == list(expected) == [2]
 
 
-def test_buoy_wv_recipe_takes_no_cmems_root_and_the_product_is_known(tmp_path):
+def test_buoy_waves_recipe_takes_no_cmems_root_and_the_product_is_known(tmp_path):
     from soba_matchups.config import load_recipe
 
     (tmp_path / "wave").mkdir()
     (tmp_path / "esa").mkdir()
-    text = """instrument = "buoy_wv"
+    text = """instrument = "buoy_waves"
 platform = "cmems-cersat"
 resolution = "point"
 reference_root = "wave"
@@ -204,35 +207,35 @@ time_tolerance_minutes = 30
 sar_archive_root = "esa"
 output_dir = "run"
 """
-    recipe = tmp_path / "buoy_wv.toml"
+    recipe = tmp_path / "buoy_waves.toml"
     recipe.write_text(text)
-    assert load_recipe(recipe).instrument == "buoy_wv"
+    assert load_recipe(recipe).instrument == "buoy_waves"
     recipe.write_text(text.replace('platform = "cmems-cersat"', 'platform = "ndbc-tao-cmems"'))
     with pytest.raises(ValueError, match="Unsupported reference"):
         load_recipe(recipe)
 
 
-def test_buoy_wv_end_to_end_matches_every_record_in_the_footprint_and_the_tolerance(
+def test_buoy_waves_end_to_end_matches_every_record_in_the_footprint_and_the_tolerance(
     local_recipe, waves
 ):
     from soba_matchups.cli import main
 
     root = local_recipe.parent
-    recipe = root / "buoy_wv.toml"
+    recipe = root / "buoy_waves.toml"
     recipe.write_text(
         local_recipe.read_text()
-        .replace('instrument = "hscat"', 'instrument = "buoy_wv"')
+        .replace('instrument = "hscat"', 'instrument = "buoy_waves"')
         .replace('platform = "hy-2b"', 'platform = "cmems-cersat"')
         .replace('resolution = "25km"', 'resolution = "point"')
         .replace('reference_root = "reference"', f'reference_root = "{waves}"')
         .replace("time_tolerance_minutes = 1", "time_tolerance_minutes = 30")
-        .replace('output_dir = "result"', 'output_dir = "buoy_wv_result"')
+        .replace('output_dir = "result"', 'output_dir = "buoy_waves_result"')
     )
     assert main(["run", "--recipe", str(recipe)]) == 0
-    result = root / "buoy_wv_result"
+    result = root / "buoy_waves_result"
     manifest = json.loads((result / "manifest.json").read_text())
     assert manifest["reference_product"] == "INSITU_CMEMS_WAVE_CERSAT"
-    assert manifest["rules"]["policy"] == "buoy_wv_local_ocn_imagette_v1"
+    assert manifest["rules"]["policy"] == "buoy_waves_local_ocn_imagette_v1"
     assert manifest["reference_selection"]["files"] == {"rep": 1, "nrt": 1}
     assert manifest["units"]["swh"].startswith("m, significant wave height")
 
@@ -258,3 +261,25 @@ def test_buoy_wv_end_to_end_matches_every_record_in_the_footprint_and_the_tolera
     assert [(p["platform_id"], p["swh"], p["swh_rejection_flag"]) for p in points] == [
         ("cw42056", None, 56)
     ]
+
+
+def test_a_link_from_one_tree_to_the_other_is_read_once_as_what_it_is(waves):
+    """On Datarmor rep/2025 is a link to nrt/2025: no file is read twice or called reprocessed."""
+    from soba_matchups.adapters import buoy_waves
+
+    day = date.fromisoformat("2025-03-01")
+    write_day(waves, "nrt", day, [("1300131", "12:00", 0, 0.5, 0.5, 1.5, 0.0, 1.5, 1.0)])
+    (waves / "rep" / "2025").symlink_to("../nrt/2025")
+    recipe = recipe_for(waves, start="2025-03-01", stop="2025-03-02")
+    files = buoy_waves.find_files(recipe)
+    assert [p.parent.parent.parent.name for p in files] == ["nrt"]
+    assert buoy_waves.selection(recipe)["files"] == {"rep": 0, "nrt": 1}
+    ref = buoy_waves.reader(recipe)(files[0])
+    assert set(ref["fields_at"](np.arange(len(ref["time"])))["data_mode"]) == {"nrt"}
+
+
+def test_other_references_still_refuse_repeated_file_names():
+    from soba_matchups.adapters import alti, buoy, buoy_waves, scat, swot
+
+    assert buoy_waves.REPEATED_NAMES is True
+    assert not any(getattr(m, "REPEATED_NAMES", False) for m in (alti, buoy, scat, swot))

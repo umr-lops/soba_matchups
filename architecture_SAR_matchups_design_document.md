@@ -171,6 +171,7 @@ Product label by recipe:
 | `alti` / `c3s` / `l2p` | `C3S_WAVE_L2P_INTERIM` (all C3S altimeter missions of the root; no release in the label) |
 | `alti` / `cmems` / `l3` | `CMEMS_WAV_L3_ALTI_VAVH` (all CMEMS altimeter missions of the root; no release in the label) |
 | `buoy` / `ndbc-tao-cmems` / `point` | `INSITU_NDBC_TAO_CMEMS_WIND` (NDBC buoys, TAO moorings and the CMEMS in situ buoys in neither) |
+| `buoy_waves` / `cmems-cersat` / `point` | `INSITU_CMEMS_WAVE_CERSAT` (the wave buoys of the CERSAT/SIAM daily files of the CMEMS in situ wave collection) |
 
 An IW scene matched to HY-2B HSCAT is named
 `S1A_IW_OCN__2SDH_20250415T070725_20250415T070754_058764_0747A0_F658__KNMI_HSCAT_HY2B_25KM.json`.
@@ -263,8 +264,8 @@ SAR Matchup draft and do not claim compliance with it.
 | `sarmatchup:sar_instrument_mode` | `WV`, `IW`, `EW` or `SM`, from the SAFE name (an `S1_` to `S6_` beam name is `SM`). RCM: the beam of the product title, for example `SC50MB` or `SCLNA`. |
 | `sarmatchup:sar_product_type` | `OCN`, `SLC` or `GRD` (RCM: `SLC` or `GRD`). |
 | `sarmatchup:sar_safe` | Full parent SAFE name; for RCM, the product title. |
-| `sarmatchup:other_instrument` | Reference source, for example `HY-2B HSCAT` or `SWOT KaRIn`. For the CCI, C3S and CMEMS altimeters, the missions of the Item joined by ` + `, for example `Jason-3 altimeter + Sentinel-3 A altimeter`. For buoys, the sources of the Item joined the same way, among `NDBC buoy`, `TAO mooring` and `CMEMS in situ`. |
-| `sarmatchup:other_type` | `scatterometer` for ASCAT and HSCAT, `altimeter` for SWOT KaRIn and the CCI, C3S and CMEMS altimeters, `in_situ` for buoys. |
+| `sarmatchup:other_instrument` | Reference source, for example `HY-2B HSCAT` or `SWOT KaRIn`. For the CCI, C3S and CMEMS altimeters, the missions of the Item joined by ` + `, for example `Jason-3 altimeter + Sentinel-3 A altimeter`. For buoys, the sources of the Item joined the same way, among `NDBC buoy`, `TAO mooring` and `CMEMS in situ`; for wave buoys, `CMEMS in situ wave`. |
+| `sarmatchup:other_type` | `scatterometer` for ASCAT and HSCAT, `altimeter` for SWOT KaRIn and the CCI, C3S and CMEMS altimeters, `in_situ` for buoys and wave buoys. |
 | `sarmatchup:other_geometry_type` | `MultiPoint`: the reference observations are points, given by `ref_lon` and `ref_lat`, not a swath outline. |
 | `sarmatchup:searching_window_hours` | Time tolerance in hours, applied on each side of the acquisition interval. |
 | `sarmatchup:lib_version` | `soba_matchups` version. |
@@ -289,10 +290,10 @@ Each object in `sarmatchup:matchups` describes one reference granule.
 | --- | --- |
 | `reference_asset` | Key of this granule in `assets`. |
 | `reference_file` | Original granule file name. |
-| `reference_source` | Validated `source` attribute (KNMI); `SWOT KaRIn` for SWOT; `<mission> altimeter` for CCI, C3S and CMEMS, one per reference file; the mission is the file's `platform` attribute, for example `Sentinel-3 A altimeter` (CCI) or `HaiYang-2B altimeter` (CMEMS). Buoys: `NDBC buoy`, `TAO mooring` or `CMEMS in situ`. |
-| `reference_version` | KNMI: `software_identification_wind` attribute, as a string. SWOT: processing level and version from the file name, for example `PID0_01`. CCI: dataset release from the file's `references` attribute and the `fv` number of the name, for example `v4.0_fv01`. C3S: the same, for example `v5.0_fv01`. CMEMS: product release from the file's `product_version` attribute and the generation stamp of the name, for example `v6.0_g20241221T050553`. Buoys: the program that wrote the file (`get_ncei_data 0.1.0`, `get_tao_data 0.1.0`), or for CMEMS in situ the channel and format, for example `013_030 history format 2.0`. |
+| `reference_source` | Validated `source` attribute (KNMI); `SWOT KaRIn` for SWOT; `<mission> altimeter` for CCI, C3S and CMEMS, one per reference file; the mission is the file's `platform` attribute, for example `Sentinel-3 A altimeter` (CCI) or `HaiYang-2B altimeter` (CMEMS). Buoys: `NDBC buoy`, `TAO mooring` or `CMEMS in situ`; wave buoys: `CMEMS in situ wave`. |
+| `reference_version` | KNMI: `software_identification_wind` attribute, as a string. SWOT: processing level and version from the file name, for example `PID0_01`. CCI: dataset release from the file's `references` attribute and the `fv` number of the name, for example `v4.0_fv01`. C3S: the same, for example `v5.0_fv01`. CMEMS: product release from the file's `product_version` attribute and the generation stamp of the name, for example `v6.0_g20241221T050553`. Buoys: the program that wrote the file (`get_ncei_data 0.1.0`, `get_tao_data 0.1.0`), or for CMEMS in situ the channel and format, for example `013_030 history format 2.0`. Wave buoys: `CERSAT/SIAM daily files, rep` or `CERSAT/SIAM daily files, nrt`. |
 | `reference_resolution` | KNMI: `pixel_size_on_horizontal` attribute, for example `12.5 km`. SWOT: the recipe's resolution, `2 km`, since the file has no such attribute. CCI, C3S and CMEMS: `1 Hz`, the sampling of the points. Buoys: `point`. |
-| `reference_platform` | Buoys only: the station, site or platform code, for example `41046`, `T0N140W`, `6200001`. |
+| `reference_platform` | Buoys only (not wave buoys, whose platform is the point field `platform_id`): the station, site or platform code, for example `41046`, `T0N140W`, `6200001`. |
 | `reference_platform_type` | Buoys only: the CMEMS platform type code, `MO` (moored) for NDBC and TAO, and for CMEMS that of the file name, `MO` or `DB` (drifting). |
 | `points` | Matched observations, section 8. |
 
@@ -405,6 +406,34 @@ Which buoys are read:
   WMO `52013`). A monthly file is read only for records after the platform's history file ends,
   a latest file only after both, so no record is read twice. A platform distributed by two
   regions is read once, from `GL`.
+
+### Wave buoy fields (CMEMS in situ waves, CERSAT/SIAM)
+
+Reference `buoy_waves`, separate from the wind buoys. `reference_root` is the `wind_wave` folder of the
+CERSAT provider tree: `rep/<year>/<day of year>/cmems_wave_*.parquet` (reprocessed) and
+`nrt/<year>/<day of year>/cmems_wave_*.parquet` (near real time). A daily file holds every platform
+of the day, so it is one reference granule and the platform is a field of each point. Every
+platform in the files is read. Nothing is filtered or converted: empty heights, fill values such as
+`99999` or `-7999`, and negative heights reach the Items, with their flags, for the curation to
+decide.
+
+| Field | Meaning | Source column |
+| --- | --- | --- |
+| `platform_id` | The platform of the record, for example `cw1300131` (`rep`) or `1301000` (`nrt`). | `id` |
+| `swh` | Significant wave height, m, as the CERSAT/SIAM files give it. `null` when the record has none. | `swh` |
+| `swh_rejection_flag` | The CERSAT/SIAM bit-coded flag, as given. | `swh_rejection_flag` |
+| `vhm0`, `vhm0_qc` | Spectral significant wave height, m, and its CMEMS quality flag. | `VHM0`, `VHM0_QC` |
+| `position_qc`, `time_qc` | CMEMS quality flags of the position and the time. | `POSITION_QC`, `TIME_QC` |
+| `sensor_level` | Level index of the record in its file. | `z` |
+| `data_mode` | `rep` or `nrt`, the tree the record was read from. | the folder |
+
+The two trees overlap (`nrt` from July 2022 on has days that `rep` also holds). Where a
+`nrt` record has the same platform, time and level as a `rep` record, the `rep` one is used and
+the `nrt` one is not read. The platform ids of the two trees differ in form for some platforms
+(`cw1300131` against `1301000`); they are written as the files give them. The files of the day
+before and the day after the requested days are read too, so an imagette near midnight finds the
+records within its time tolerance. The manifest's `reference_selection` gives the number of files
+read per tree and the days read.
 
 ### SAR angles of an IW, EW or SM scene
 
@@ -597,6 +626,9 @@ recorded, never used to filter. Where a reference differs:
   reporting every 10 minutes gives about six points per imagette at a 30 minute tolerance.
   Choosing the record nearest the imagette midpoint is a downstream step. `start_date` and
   `stop_date` select the days the records fall in, not the days the files start on.
+- **Wave buoys:** the same, over all the platforms of the daily files, kept with their flags
+  and without any value filter. A `nrt` record is left out only when a `rep` record has the same
+  platform, time and level.
 
 ## 9. Assets
 

@@ -29,6 +29,12 @@ REFERENCE_PRODUCTS = {
     # NDBC buoys (NCEI), TAO moorings, and the CMEMS in situ platforms in neither; each file
     # keeps its own source ("NDBC buoy", "TAO mooring", "CMEMS in situ").
     ("buoy", "ndbc-tao-cmems", "point"): ("Buoys", "point", "INSITU_NDBC_TAO_CMEMS_WIND"),
+    # Wave buoys: the CERSAT/SIAM daily files of the CMEMS in situ wave collection.
+    ("buoy_waves", "cmems-cersat", "point"): (
+        "Wave buoys",
+        "point",
+        "INSITU_CMEMS_WAVE_CERSAT",
+    ),
 }
 # SAR product types a run can read.
 SAR_PRODUCT_TYPES = ("OCN", "SLC", "GRD")

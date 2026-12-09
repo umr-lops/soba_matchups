@@ -44,6 +44,8 @@ def test_unsupported_product_is_not_silently_accepted(tmp_path):
 
 
 PRODUCTS = [
+    ("ascat", "metop-a", "25km", "3202"),
+    ("ascat", "metop-a", "12.5km", "3202"),
     ("ascat", "metop-b", "25km", "3202"),
     ("ascat", "metop-b", "12.5km", "3301"),
     ("ascat", "metop-b", "5.7km", "3307"),

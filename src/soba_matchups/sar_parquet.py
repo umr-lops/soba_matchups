@@ -50,7 +50,9 @@ CUT_LATITUDE_TOLERANCE = 1e-3
 # SM names carry the beam (S1 to S6) where the others carry the mode.
 # Standard products only (class S). CDSE also lists annotation (A), calibration (C) and noise (N)
 # products, the annotation ones next to their standard twins during the S1D commissioning.
-# GRD: any resolution (H, M, F); its cloud-optimized copies (..._COG.SAFE) are left out.
+# GRD: any resolution (H, M, F); its cloud-optimized copies (..._COG.SAFE) are left out. Where
+# CDSE lists the same acquisition at several resolutions (EW GRDH and GRDM until 2021-02), the
+# highest one is kept: see superseded_grd.
 _PRODUCT_TOKENS = {"OCN": "OCN__2S", "SLC": "SLC__1S", "GRD": "GRD[HMF]_1S"}
 PRODUCT_TYPES = {
     "WV": ("OCN", "SLC"),
@@ -70,6 +72,9 @@ ARCHIVE_LAYOUTS = ("mpc", "provider")
 # A vertex this close (degrees) to +-180 or 0 is one the catalogue's cutting added; halves are
 # sometimes cut at 179.99999 instead of 180.
 SCENE_GRID_DEGREES = 1e-4
+# GRD resolutions, best first. A GRD product is left out when products of a better resolution,
+# same mission and datatake, cover its whole time span (times of the SAFE names, whole seconds).
+GRD_RESOLUTION_PRIORITY = "HMF"
 
 
 def _pattern(mode, product_type):
@@ -484,6 +489,34 @@ def _product(row, archive_root, product_type="OCN", layout="mpc"):
     }, unavailable
 
 
+def superseded_grd(spans):
+    """Return the GRD products a better resolution of the same acquisition covers.
+
+    spans maps (mission, datatake) to the (resolution, start, stop, name) of every GRD product
+    read, times as datetimes from the SAFE name. The result maps each superseded product's name
+    to the names of the better-resolution products that cover its time span, sorted.
+    """
+    superseded = {}
+    for members in spans.values():
+        for resolution, start, stop, name in members:
+            rank = GRD_RESOLUTION_PRIORITY.index(resolution)
+            better = sorted(
+                (other_start, other_stop, other)
+                for other_resolution, other_start, other_stop, other in members
+                if GRD_RESOLUTION_PRIORITY.index(other_resolution) < rank
+                and other_start < stop and other_stop > start
+            )
+            # The better products, in start order, must leave no gap between start and stop.
+            reached = start
+            for other_start, other_stop, _ in better:
+                if other_start > reached:
+                    break
+                reached = max(reached, other_stop)
+            if better and reached >= stop:
+                superseded[name] = sorted(other for _, _, other in better)
+    return superseded
+
+
 def discover_parquet(
     start: str,
     end: str,
@@ -509,6 +542,7 @@ def discover_parquet(
     first, last = _utc(start), _utc(end)
     if first >= last:
         raise ValueError("start must precede end")
+    grd = product_type == "GRD"
     provenance = {
         "source": "cdse_daily_parquet",
         "parquet_inputs": [],
@@ -527,7 +561,11 @@ def discover_parquet(
         "content_dates_from_name": [],
         "imagettes_unavailable": [],
     }
+    if grd:
+        provenance["grd_superseded"] = []
     products, seen, count = [], set(), 0
+    # Every GRD product read, grouped by mission and datatake, for superseded_grd.
+    grd_spans = {}
     # Every scene product read, grouped by datatake, for the pass direction from slice motion.
     slices = {}
     day = first.date() - timedelta(days=1)
@@ -554,6 +592,13 @@ def discover_parquet(
                 except (ValueError, KeyError, TypeError) as exc:
                     provenance["safes_skipped"].append({"safe": name, "reason": str(exc)})
                     continue
+                if grd:
+                    times = _NAME_TIMES.search(name)
+                    if times is not None:
+                        span = [datetime.strptime(t, "%Y%m%dT%H%M%S") for t in times.groups()]
+                        grd_spans.setdefault((name[:3], name.split("_")[-2]), []).append(
+                            (name.split("_")[2][3], *span, name)
+                        )
                 if repaired:
                     provenance["content_dates_from_name"].append(
                         {"safe": name, "parquet": _loads(row["ContentDate"]), "used": content}
@@ -595,6 +640,14 @@ def discover_parquet(
         day += timedelta(days=1)
     if not provenance["parquet_inputs"]:
         raise ValueError(f"No daily parquet files found under: {parquet_root}")
+    if grd:
+        superseded = superseded_grd(grd_spans)
+        provenance["grd_superseded"] = [
+            {"safe": product["Name"], "by": superseded[product["Name"]]}
+            for product in products
+            if product["Name"] in superseded
+        ]
+        products = [product for product in products if product["Name"] not in superseded]
     if mode != "WV":
         # The pass direction: from slice motion when the datatake has a neighbouring slice,
         # else the catalogue's orbitDirection. Disagreements are listed.
@@ -644,8 +697,10 @@ def discover_parquet(
          "taken from the SAFE name)"),
         ("imagettes_unavailable", "imagettes whose file is not in the archive (IW/EW/SM: scenes)"),
         ("missing_files", "daily parquet files missing"),
+        ("grd_superseded", "GRD products left out for a better resolution of the same "
+         "acquisition"),
     ]:
-        if provenance[key]:
+        if provenance.get(key):
             logger.warning(
                 "%d %s; listed in the manifest discovery.%s", len(provenance[key]), text, key
             )

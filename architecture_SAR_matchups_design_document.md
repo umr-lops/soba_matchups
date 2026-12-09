@@ -162,6 +162,8 @@ Product label by recipe:
 | `hscat` / `hy-2b` / `25km` | `KNMI_HSCAT_HY2B_25KM` |
 | `hscat` / `hy-2c` / `25km` | `KNMI_HSCAT_HY2C_25KM` |
 | `hscat` / `hy-2d` / `25km` | `KNMI_HSCAT_HY2D_25KM` |
+| `ascat` / `metop-a` / `25km` | `KNMI_ASCAT_METOPA_25KM` |
+| `ascat` / `metop-a` / `12.5km` | `KNMI_ASCAT_METOPA_12P5KM` |
 | `ascat` / `metop-b` / `25km` | `KNMI_ASCAT_METOPB_25KM` |
 | `ascat` / `metop-b` / `12.5km` | `KNMI_ASCAT_METOPB_12P5KM` |
 | `ascat` / `metop-b` / `5.7km` | `KNMI_ASCAT_METOPB_5P7KM` |
@@ -632,7 +634,13 @@ In a container, bind the KNMI tree at its real path and use that path as
   Files with no wind record in the requested days are in `reference_files_skipped`, as are the
   altimeter and SWOT files that cannot be opened (a damaged file); a file that opens but is
   wrong still stops the run.
-  `schema_version` is 25: the manifest gives `sar_platform` (`sentinel-1` or `rcm`), and an
+  `schema_version` is 26: a GRD run keeps one resolution per acquisition. When products of a
+  better resolution (H, then M, then F) of the same mission and datatake cover the whole time
+  span of a GRD product (SAFE name times), it is left out and listed in
+  `discovery.grd_superseded` with the products that cover it; the manifest counts them in
+  `grd_superseded`. CDSE lists EW GRDH and GRDM of the same acquisitions until 2021-02; it lists
+  no IW GRDM since 2020-06-30. MetOp-A ASCAT 25 km and 12.5 km are reference products
+  (`KNMI_ASCAT_METOPA_25KM`, `KNMI_ASCAT_METOPA_12P5KM`). Since 25, the manifest gives `sar_platform` (`sentinel-1` or `rcm`), and an
   RCM run (section 1) records `sar_mode` `null`, `discovery.source` `eodms_daily_parquet`,
   `discovery.sar_beams`, `discovery.duplicates_dropped` (the repeats of one acquisition segment
   left out, each with the product kept) and `discovery.sar_archive_root` as a list. RCM points

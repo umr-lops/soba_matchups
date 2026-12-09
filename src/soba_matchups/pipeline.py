@@ -478,7 +478,7 @@ def run(recipe):
             raise ValueError(f"Input changed during processing: {ref['path']}")
     # The manifest records the recipe, inputs, counts, matching rules and known limitations.
     manifest = {
-        "schema_version": 25,
+        "schema_version": 26,
         "status": "success" if items else "no_matches",
         "created_utc": iso(datetime.now(timezone.utc)),
         "library": "soba_matchups",
@@ -525,6 +525,8 @@ def run(recipe):
         "safes_without_imagettes": len(discovery.get("safes_without_imagettes", [])),
         "safes_skipped": len(discovery.get("safes_skipped", [])),
         "imagettes_unavailable": len(discovery.get("imagettes_unavailable", [])),
+        # GRD: products left out for a better resolution of the same acquisition.
+        "grd_superseded": len(discovery.get("grd_superseded", [])),
         # IW, EW and SM: scenes with candidate cells rejected because their along-track and
         # cross-track edges cannot be told apart (turning latitude, footprint, direction).
         "scenes_rejected_geometry": scenes_rejected,

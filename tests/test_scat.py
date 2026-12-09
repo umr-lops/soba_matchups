@@ -14,6 +14,8 @@ KNMI_CASES = [
     ("HY-2C HSCAT", "25.0 km", "4006"),
     ("HY-2D HSCAT", "25.0 km", "4002"),
     ("HY-2D HSCAT", "25.0 km", "4006"),
+    ("MetOp-A ASCAT", "12.5 km", "3202"),
+    ("MetOp-A ASCAT", "25.0 km", "3202"),
     ("MetOp-B ASCAT", "12.5 km", "2101"),
     ("MetOp-B ASCAT", "12.5 km", "3301"),
     ("MetOp-B ASCAT", "25.0 km", "3202"),

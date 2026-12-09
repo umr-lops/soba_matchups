@@ -56,7 +56,9 @@ measurement file each SAFE holds. Set ``sar_archive_layout = "provider"`` with
 SAFEs of the CERSAT provider tree, which holds every IW and EW OCN product (the default
 ``"mpc"`` is the MPC cache layout). IW, EW and SM Items carry no ``imagette_index`` and their
 points no ``sar_wv_subswath``. Set ``product_type = "GRD"`` or ``"SLC"`` to match the Level-1 GRD scenes
-(GRDH, GRDM, GRDF; their ``_COG`` copies are not read) or SLC scenes instead of the OCN ones:
+(GRDH, GRDM, GRDF; their ``_COG`` copies are not read) or SLC scenes instead of the OCN ones.
+A GRD product that better-resolution products of the same datatake cover in time (GRDH before
+GRDM before GRDF) is left out and listed in the manifest's ``discovery.grd_superseded``:
 same matching, one Item per SAFE, its link the SAFE folder of the MPC cache (``sentinel-1x/L1/
 <mode>/<S1x>_<mode>_<GRD<res>|SLC_>_1S/<year>/<doy>/``). OCN, GRD and SLC runs of the same days go
 to their own folders (``.../ocn/iw``, ``.../grd/iw``, ``.../slc/iw``); the slices of the three
@@ -104,6 +106,7 @@ Reference products
 
 Recipes select an explicit ``instrument`` / ``platform`` / ``resolution`` combination:
 
+* ``ascat`` / ``metop-a`` / ``25km`` or ``12.5km`` (MetOp-A ended on 2021-11-15).
 * ``ascat`` / ``metop-b`` / ``25km``, ``12.5km`` or ``5.7km``.
 * ``ascat`` / ``metop-c`` / ``12.5km``.
 * ``hscat`` / ``hy-2b``, ``hy-2c`` or ``hy-2d`` / ``25km``.

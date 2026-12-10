@@ -72,7 +72,23 @@ RCM
 ---
 
 Set ``sar_platform = "rcm"`` to match RADARSAT Constellation Mission scenes instead of
-Sentinel-1 (``examples/rcm.toml``). The SAR side comes from the EODMS daily parquet files only
+Sentinel-1, with any reference product: in its example, replace the Sentinel-1 SAR-side keys
+(``sar_missions``, ``sar_mode``, ``product_type``, ``sar_parquet_root``, ``sar_archive_root``,
+``sar_archive_layout``) with
+
+.. code-block:: toml
+
+   sar_platform = "rcm"
+   sar_missions = ["RCM1", "RCM2", "RCM3"]
+   product_type = "GRD"
+   # sar_beams = ["SC50M*", "SCLN*"]
+   sar_parquet_root = "/scale/project/lops-siam-sentinel1-workbench/data/ifremer/metadata_eodms_rcm/daily_parquet_files"
+   sar_archive_root = [
+     "/legacy/project/cersat/public/provider/csa/satellite/l1/rcm",
+     "/scale/project/lops-siam-sarscat/provider/csa/satellite/l1/rcm",
+   ]
+
+The SAR side comes from the EODMS daily parquet files only
 (``sar_parquet_root``, ``rcm_<YYYY-MM-DD>.parquet``); nothing is opened. ``product_type`` is
 required, ``"GRD"`` or ``"SLC"`` (RCM has no L2 OCN), ``sar_missions`` lists ``RCM1``, ``RCM2``
 and ``RCM3``, and every beam is read unless ``sar_beams`` (``fnmatch`` patterns such as

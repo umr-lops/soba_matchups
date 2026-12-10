@@ -8,7 +8,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Match Sentinel-1 L2 OCN products (WV imagettes, or IW, EW and SM scenes), or RCM L1 scenes, with scatterometer winds (KNMI ASCAT, HSCAT), SWOT KaRIn waves and winds,
-altimeter wave heights (CCI, CMEMS) or buoy winds (NDBC, TAO and CMEMS in situ).
+altimeter wave heights (CCI, CMEMS), buoy winds (NDBC, TAO and CMEMS in situ) or sailing drone
+winds (Saildrone and Oshen, NOAA PMEL ERDDAP).
 The output is one STAC JSON file per matched imagette, or per matched IW/EW/SM or RCM scene.
 
 
@@ -25,10 +26,25 @@ pixi run soba_matchups run --recipe hscat.toml
 `pixi shell` opens a shell in the environment, where `soba_matchups` runs directly.
 `pixi run test` runs the tests and `pixi run lint` the pre-commit hooks.
 
-There is one example per reference product (`hscat`, `alti`, `swot`, `buoy`), each with the same
-SAR-side keys, and `examples/rcm.toml` for RCM (RADARSAT Constellation Mission) GRD or SLC
-scenes instead of Sentinel-1 (`sar_platform = "rcm"`, read from the EODMS daily parquet files,
-every beam unless `sar_beams` narrows them; the SAR angles come from s1-geometry's RCM model). For IW, EW or SM, set `sar_mode = "IW"` (or `"EW"`, `"SM"`); these need
+There is one example per reference product (`hscat`, `alti`, `swot`, `buoy`, `sailing_drone_wind`), each with the same
+Sentinel-1 SAR-side keys. For RCM (RADARSAT Constellation Mission) GRD or SLC scenes instead,
+replace those keys in any of them with:
+
+```toml
+sar_platform = "rcm"
+sar_missions = ["RCM1", "RCM2", "RCM3"]
+product_type = "GRD"                     # or "SLC"; RCM has no L2 OCN
+# sar_beams = ["SC50M*", "SCLN*"]        # fnmatch patterns; every beam without it
+sar_parquet_root = "/scale/project/lops-siam-sentinel1-workbench/data/ifremer/metadata_eodms_rcm/daily_parquet_files"
+# Optional: the local RCM archive, <root>/rcm-<n>/<beam>/<YYYY>/<DOY>/<title>, searched in order.
+sar_archive_root = [
+  "/legacy/project/cersat/public/provider/csa/satellite/l1/rcm",
+  "/scale/project/lops-siam-sarscat/provider/csa/satellite/l1/rcm",
+]
+```
+
+`sar_mode` and `sar_archive_layout` are Sentinel-1 keys and are refused for RCM; the SAR angles
+come from s1-geometry's RCM model. For IW, EW or SM, set `sar_mode = "IW"` (or `"EW"`, `"SM"`); these need
 `sar_parquet_root`, the CDSE daily parquet files (`daily_parquet_files_v2`), which does not list
 SM products yet, so SM runs find none until its producer is fixed. `output_dir` must not exist yet. A finished run holds `items/` (the STAC files),
 `diagnostics.json`, `sar_metadata.json` and `manifest.json`.

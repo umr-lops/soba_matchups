@@ -292,7 +292,7 @@ def test_a_link_from_one_tree_to_the_other_is_read_once_as_what_it_is(waves):
 
 
 def test_other_references_still_refuse_repeated_file_names():
-    from soba_matchups.adapters import alti, buoy, buoy_waves, scat, swot
+    from soba_matchups.adapters import alti, buoy_waves, buoy_wind, scat, swot
 
     assert buoy_waves.REPEATED_NAMES is True
-    assert not any(getattr(m, "REPEATED_NAMES", False) for m in (alti, buoy, scat, swot))
+    assert not any(getattr(m, "REPEATED_NAMES", False) for m in (alti, buoy_wind, scat, swot))

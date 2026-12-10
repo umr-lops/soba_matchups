@@ -670,7 +670,7 @@ def test_a_point_on_a_cut_at_179_99999_is_matched(tmp_path):
 
 
 def test_buoy_first_pass_keeps_the_records_inside_a_scene():
-    from soba_matchups.adapters import buoy
+    from soba_matchups.adapters import buoy_wind
 
     footprint = moved(IW, 0.5, 0.5)
     product = {
@@ -689,7 +689,7 @@ def test_buoy_first_pass_keeps_the_records_inside_a_scene():
             dtype="datetime64[ns]",
         ),
     }
-    assert list(buoy.match_safe(product, reference, 30)) == [1, 2]
+    assert list(buoy_wind.match_safe(product, reference, 30)) == [1, 2]
 
 
 def test_a_wrong_catalogue_direction_on_a_lone_slice_is_not_detected_only_flagged():

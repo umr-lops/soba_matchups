@@ -8,7 +8,15 @@ from pathlib import Path
 import numpy as np
 
 from soba_matchups import __version__
-from soba_matchups.adapters import SkippableReference, alti, buoy, buoy_waves, scat, swot
+from soba_matchups.adapters import (
+    SkippableReference,
+    alti,
+    buoy_waves,
+    buoy_wind,
+    sailing_drone_wind,
+    scat,
+    swot,
+)
 from soba_matchups.config import REFERENCE_PRODUCTS
 from soba_matchups.distance_to_coast import DistanceToCoast
 from soba_matchups.sar_angles import (
@@ -171,8 +179,9 @@ ADAPTERS = {
     "hscat": scat,
     "karin": swot,
     "alti": alti,
-    "buoy": buoy,
+    "buoy": buoy_wind,
     "buoy_waves": buoy_waves,
+    "sailing_drone_wind": sailing_drone_wind,
 }
 
 

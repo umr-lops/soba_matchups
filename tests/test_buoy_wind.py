@@ -266,10 +266,10 @@ def recipe_for(archive, start="2026-06-29", stop="2026-06-30"):
 
 
 def test_selection_keeps_buoys_only_and_lists_everything_left_out(archive):
-    from soba_matchups.adapters import buoy
+    from soba_matchups.adapters import buoy_wind
 
     recipe = recipe_for(archive)
-    names = sorted(p.name for p in buoy.find_files(recipe))
+    names = sorted(p.name for p in buoy_wind.find_files(recipe))
     assert names == [
         "41999_2026.parquet",
         "GL_TS_DB_3100001.nc",
@@ -277,7 +277,7 @@ def test_selection_keeps_buoys_only_and_lists_everything_left_out(archive):
         "GL_TS_MO_6300001_202606.nc",
         "T10N180W_2026.parquet",
     ]
-    selection = buoy.selection(recipe)
+    selection = buoy_wind.selection(recipe)
     assert selection["files"] == {"ncei": 1, "tao": 1, "cmems": 3}
     assert selection["ncei_land_stations_left_out"] == ["bura1"]
     assert selection["cmems_platforms_left_out"] == {
@@ -291,7 +291,7 @@ def test_selection_keeps_buoys_only_and_lists_everything_left_out(archive):
 
 
 def test_ship_history_files_split_by_year_are_one_platform_with_their_monthly_files():
-    from soba_matchups.adapters.buoy import _CMEMS_NAME
+    from soba_matchups.adapters.buoy_wind import _CMEMS_NAME
 
     assert _CMEMS_NAME.fullmatch("BO_TS_FB_Oden_2021.nc")["code"] == "Oden"
     assert _CMEMS_NAME.fullmatch("BO_TS_FB_Oden_202101.nc")["code"] == "Oden"
@@ -300,10 +300,10 @@ def test_ship_history_files_split_by_year_are_one_platform_with_their_monthly_fi
 
 
 def test_ncei_records_keep_flags_text_and_marks_and_their_file_rows(archive):
-    from soba_matchups.adapters import buoy
+    from soba_matchups.adapters import buoy_wind
 
     recipe = recipe_for(archive)
-    read = buoy.reader(recipe)
+    read = buoy_wind.reader(recipe)
     ref = read(archive.ncei / "41999_2026.parquet")
     assert ref["source"] == "NDBC buoy" and ref["version"] == "get_ncei_data 0.1.0"
     assert ref["group_fields"] == {"reference_platform": "41999", "reference_platform_type": "MO"}
@@ -317,24 +317,24 @@ def test_ncei_records_keep_flags_text_and_marks_and_their_file_rows(archive):
 
 
 def test_records_outside_the_requested_days_are_not_read(archive):
-    from soba_matchups.adapters import SkippableReference, buoy
+    from soba_matchups.adapters import SkippableReference, buoy_wind
 
     recipe = recipe_for(archive)
     # 41998 has a record on 06-30 only: the index keeps it out of the plan, and read directly it
     # has nothing in the days.
     with pytest.raises(SkippableReference, match="No wind record"):
-        buoy.read_file(
+        buoy_wind.read_file(
             archive.ncei / "41998_2026.parquet",
             {"source": "ncei", "platform": "41998"},
-            *buoy._window(recipe),
+            *buoy_wind._window(recipe),
         )
 
 
 def test_cmems_direction_is_from_and_height_is_the_level_used(archive):
-    from soba_matchups.adapters import buoy
+    from soba_matchups.adapters import buoy_wind
 
     recipe = recipe_for(archive)
-    read = buoy.reader(recipe)
+    read = buoy_wind.reader(recipe)
     drifter = read(archive.cmems / "history/DB/GL_TS_DB_3100001.nc")
     values = drifter["fields_at"](np.array([0]))
     # WTODIR 90 (towards east) is a wind from the west.
@@ -356,9 +356,9 @@ def test_cmems_direction_is_from_and_height_is_the_level_used(archive):
 
 
 def test_cmems_monthly_records_start_after_the_history_file(archive):
-    from soba_matchups.adapters import buoy
+    from soba_matchups.adapters import buoy_wind
 
-    read = buoy.reader(recipe_for(archive))
+    read = buoy_wind.reader(recipe_for(archive))
     monthly = read(archive.cmems / "monthly/MO/202606/GL_TS_MO_6300001_202606.nc")
     # 11:50 is in the history file (which ends at 12:00); only 12:10 is new.
     assert [str(t)[11:16] for t in monthly["time"]] == ["12:10"]
@@ -366,7 +366,7 @@ def test_cmems_monthly_records_start_after_the_history_file(archive):
 
 
 def test_the_safe_pass_agrees_with_the_exact_test_and_keeps_strict_bounds():
-    from soba_matchups.adapters import buoy, scat
+    from soba_matchups.adapters import buoy_wind, scat
 
     product = {
         "Id": "test-safe",
@@ -385,7 +385,7 @@ def test_the_safe_pass_agrees_with_the_exact_test_and_keeps_strict_bounds():
         "lat": np.full(7, 0.5),
     }
     expected = scat.match_cells(product, reference, 30)
-    assert list(buoy.match_safe(product, reference, 30)) == list(expected) == [2]
+    assert list(buoy_wind.match_safe(product, reference, 30)) == list(expected) == [2]
 
 
 def test_buoy_recipe_needs_the_cmems_root_and_others_refuse_it(tmp_path):

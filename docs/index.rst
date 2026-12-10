@@ -119,6 +119,19 @@ Recipes select an explicit ``instrument`` / ``platform`` / ``resolution`` combin
   ``tao/tao_concat``; the extra key ``cmems_insitu_root`` names the CMEMS 013_030 dataset folder.
   NDBC land stations are left out. ``start_date`` / ``stop_date`` select the days the records
   fall in. Speeds are at the anemometer height and directions are "from"; every flag is kept.
+* ``sailing_drone_wind`` / ``pmel_erddap`` / ``point``: in situ wind from the Saildrone and Oshen
+  sailing drones of NOAA PMEL's ERDDAP (``examples/sailing_drone_wind.toml``). The platform is the
+  source: ``reference_root`` holds ``pmel_erddap/pmel_erddap_concat/<drone>_<YYYY>.nc``, the
+  drone-year files of ``get_sailing_drone``. The wind of each record comes from the first of six
+  naming conventions holding a speed and a direction there (``wind_variable`` says which); Oshen
+  speeds in knots are converted to m s-1. Speeds are at the anemometer height (Oshen 0.65 m,
+  Saildrone 3.2-5.2 m) and directions are "from"; flags are kept where the files have them.
+  Nothing is converted to 10 m: each point carries what a conversion needs under ``ref_``, the
+  anemometer height and the air temperature, relative humidity, air pressure and sea
+  temperature of the record, each with the height of its sensor. The anemometer height is the
+  one the file states (per record, else the installed height of the anemometer), and
+  ``ref_anemometer_height_source`` names where it came from; it is null, never assumed, for
+  the files that state none (10.7% of records).
 
 Other combinations, including ``metop-d``, are rejected, not substituted.
 Any processing version is accepted, so the recipe has no version key. Each file's

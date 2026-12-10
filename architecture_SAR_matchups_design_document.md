@@ -172,6 +172,7 @@ Product label by recipe:
 | `alti` / `cmems` / `l3` | `CMEMS_WAV_L3_ALTI_VAVH` (all CMEMS altimeter missions of the root; no release in the label) |
 | `buoy` / `ndbc-tao-cmems` / `point` | `INSITU_NDBC_TAO_CMEMS_WIND` (NDBC buoys, TAO moorings and the CMEMS in situ buoys in neither) |
 | `buoy_waves` / `cmems-cersat` / `point` | `INSITU_CMEMS_WAVE_CERSAT` (the wave buoys of the CERSAT/SIAM daily files of the CMEMS in situ wave collection) |
+| `sailing_drone_wind` / `pmel_erddap` / `point` | `INSITU_PMEL_SAILING_DRONE_WIND` (the wind of the Saildrone and Oshen sailing drones of NOAA PMEL's ERDDAP; the platform is the source folder of `reference_root`) |
 
 An IW scene matched to HY-2B HSCAT is named
 `S1A_IW_OCN__2SDH_20250415T070725_20250415T070754_058764_0747A0_F658__KNMI_HSCAT_HY2B_25KM.json`.
@@ -264,8 +265,8 @@ SAR Matchup draft and do not claim compliance with it.
 | `sarmatchup:sar_instrument_mode` | `WV`, `IW`, `EW` or `SM`, from the SAFE name (an `S1_` to `S6_` beam name is `SM`). RCM: the beam of the product title, for example `SC50MB` or `SCLNA`. |
 | `sarmatchup:sar_product_type` | `OCN`, `SLC` or `GRD` (RCM: `SLC` or `GRD`). |
 | `sarmatchup:sar_safe` | Full parent SAFE name; for RCM, the product title. |
-| `sarmatchup:other_instrument` | Reference source, for example `HY-2B HSCAT` or `SWOT KaRIn`. For the CCI, C3S and CMEMS altimeters, the missions of the Item joined by ` + `, for example `Jason-3 altimeter + Sentinel-3 A altimeter`. For buoys, the sources of the Item joined the same way, among `NDBC buoy`, `TAO mooring` and `CMEMS in situ`; for wave buoys, `CMEMS in situ wave`. |
-| `sarmatchup:other_type` | `scatterometer` for ASCAT and HSCAT, `altimeter` for SWOT KaRIn and the CCI, C3S and CMEMS altimeters, `in_situ` for buoys and wave buoys. |
+| `sarmatchup:other_instrument` | Reference source, for example `HY-2B HSCAT` or `SWOT KaRIn`. For the CCI, C3S and CMEMS altimeters, the missions of the Item joined by ` + `, for example `Jason-3 altimeter + Sentinel-3 A altimeter`. For buoys, the sources of the Item joined the same way, among `NDBC buoy`, `TAO mooring` and `CMEMS in situ`; for wave buoys, `CMEMS in situ wave`; for sailing drones, the makers of the Item joined the same way, `Saildrone`, `Oshen` or `Oshen + Saildrone`. |
+| `sarmatchup:other_type` | `scatterometer` for ASCAT and HSCAT, `altimeter` for SWOT KaRIn and the CCI, C3S and CMEMS altimeters, `in_situ` for buoys, wave buoys and sailing drones. |
 | `sarmatchup:other_geometry_type` | `MultiPoint`: the reference observations are points, given by `ref_lon` and `ref_lat`, not a swath outline. |
 | `sarmatchup:searching_window_hours` | Time tolerance in hours, applied on each side of the acquisition interval. |
 | `sarmatchup:lib_version` | `soba_matchups` version. |
@@ -290,11 +291,11 @@ Each object in `sarmatchup:matchups` describes one reference granule.
 | --- | --- |
 | `reference_asset` | Key of this granule in `assets`. |
 | `reference_file` | Original granule file name. |
-| `reference_source` | Validated `source` attribute (KNMI); `SWOT KaRIn` for SWOT; `<mission> altimeter` for CCI, C3S and CMEMS, one per reference file; the mission is the file's `platform` attribute, for example `Sentinel-3 A altimeter` (CCI) or `HaiYang-2B altimeter` (CMEMS). Buoys: `NDBC buoy`, `TAO mooring` or `CMEMS in situ`; wave buoys: `CMEMS in situ wave`. |
-| `reference_version` | KNMI: `software_identification_wind` attribute, as a string. SWOT: processing level and version from the file name, for example `PID0_01`. CCI: dataset release from the file's `references` attribute and the `fv` number of the name, for example `v4.0_fv01`. C3S: the same, for example `v5.0_fv01`. CMEMS: product release from the file's `product_version` attribute and the generation stamp of the name, for example `v6.0_g20241221T050553`. Buoys: the program that wrote the file (`get_ncei_data 0.1.0`, `get_tao_data 0.1.0`), or for CMEMS in situ the channel and format, for example `013_030 history format 2.0`. Wave buoys: `CERSAT/SIAM daily files, rep` or `CERSAT/SIAM daily files, nrt`. |
-| `reference_resolution` | KNMI: `pixel_size_on_horizontal` attribute, for example `12.5 km`. SWOT: the recipe's resolution, `2 km`, since the file has no such attribute. CCI, C3S and CMEMS: `1 Hz`, the sampling of the points. Buoys: `point`. |
-| `reference_platform` | Buoys only (not wave buoys, whose platform is the point field `platform_id`): the station, site or platform code, for example `41046`, `T0N140W`, `6200001`. |
-| `reference_platform_type` | Buoys only: the CMEMS platform type code, `MO` (moored) for NDBC and TAO, and for CMEMS that of the file name, `MO` or `DB` (drifting). |
+| `reference_source` | Validated `source` attribute (KNMI); `SWOT KaRIn` for SWOT; `<mission> altimeter` for CCI, C3S and CMEMS, one per reference file; the mission is the file's `platform` attribute, for example `Sentinel-3 A altimeter` (CCI) or `HaiYang-2B altimeter` (CMEMS). Buoys: `NDBC buoy`, `TAO mooring` or `CMEMS in situ`; wave buoys: `CMEMS in situ wave`; sailing drones: the maker the file states, `Saildrone` or `Oshen`. |
+| `reference_version` | KNMI: `software_identification_wind` attribute, as a string. SWOT: processing level and version from the file name, for example `PID0_01`. CCI: dataset release from the file's `references` attribute and the `fv` number of the name, for example `v4.0_fv01`. C3S: the same, for example `v5.0_fv01`. CMEMS: product release from the file's `product_version` attribute and the generation stamp of the name, for example `v6.0_g20241221T050553`. Buoys: the program that wrote the file (`get_ncei_data 0.1.0`, `get_tao_data 0.1.0`), or for CMEMS in situ the channel and format, for example `013_030 history format 2.0`. Wave buoys: `CERSAT/SIAM daily files, rep` or `CERSAT/SIAM daily files, nrt`. Sailing drones: the program that wrote the drone-year file, from its `history`, for example `get_sailing_drone 0.1.0`. |
+| `reference_resolution` | KNMI: `pixel_size_on_horizontal` attribute, for example `12.5 km`. SWOT: the recipe's resolution, `2 km`, since the file has no such attribute. CCI, C3S and CMEMS: `1 Hz`, the sampling of the points. Buoys and sailing drones: `point`. |
+| `reference_platform` | Buoys and sailing drones (not wave buoys, whose platform is the point field `platform_id`): the station, site or platform code, for example `41046`, `T0N140W`, `6200001`; for a sailing drone the drone, for example `sd1036` or `oshenPC1`. |
+| `reference_platform_type` | Buoys: the CMEMS platform type code, `MO` (moored) for NDBC and TAO, and for CMEMS that of the file name, `MO` or `DB` (drifting). Sailing drones: `sailing drone`, the file's `platform_type`. |
 | `points` | Matched observations, section 8. |
 
 For buoys a group is one station-year file (NDBC, TAO) or one CMEMS netCDF file, so one platform
@@ -434,6 +435,75 @@ the `nrt` one is not read. The platform ids of the two trees differ in form for 
 before and the day after the requested days are read too, so an imagette near midnight finds the
 records within its time tolerance. The manifest's `reference_selection` gives the number of files
 read per tree and the days read.
+
+### Sailing drone fields (NOAA PMEL ERDDAP, get_sailing_drone)
+
+Reference `sailing_drone_wind`, wind only. `reference_root` holds one folder per source, and the
+recipe's `platform` names the source: `pmel_erddap` reads
+`<reference_root>/pmel_erddap/pmel_erddap_concat/<drone>_<YYYY>.nc`, one CF trajectory file
+(contiguous ragged array) per drone and calendar year, written by `get_sailing_drone` from NOAA
+PMEL's ERDDAP; the mirror beside it (`pmel_erddap/pmel_erddap`) is not read. One file is one
+reference granule: a drone, `reference_platform`, with every record of its source datasets that
+year. A file is read when its year and its `time_coverage_start` / `time_coverage_end` attributes
+meet the requested days, and when it has a wind variable; `start_date` and `stop_date` select the
+days the records fall in. A file whose `source` attribute is not the recipe's `platform` is refused.
+
+The files keep each source dataset's own variable names, so the wind has six naming conventions,
+by maker and period. The wind of a record comes from the first convention, in this order, that
+holds both a speed and a direction at that record; `wind_variable` names it.
+
+| Order | Variables | Maker, years | Speed | Direction |
+| --- | --- | --- | --- | --- |
+| 1 | `UWND_MEAN`, `VWND_MEAN` | Saildrone 2017-2025 | `hypot(u, v)` | `atan2(-u, -v)`, in [0, 360) |
+| 2 | `WIND_SPEED_MEAN`, `WIND_FROM_MEAN` | Saildrone 2020-2025 | as given | as given |
+| 3 | `wind_speed`, `wind_dir` | Saildrone 2017-2020 | as given | as given |
+| 4 | `wind_speed_world_filtered`, `wind_direction_world_filtered` | Saildrone 2026 | as given | as given |
+| 5 | `wind_speed_mean`, `wind_from_direction_mean` | Oshen 2025 | as given | as given |
+| 6 | `wind_speed_mean_motion_corrected`, `wind_from_direction_mean_motion_corrected` | Oshen 2026 | knots x 1852/3600 | as given |
+
+The conventions agree where they overlap: on the records holding both 1 and 2, the speeds differ
+by a median 0.0024 m/s, and the directions by a median 0.026 degrees (the 5.7 million of them
+above 1 m/s).
+Choosing by record, not by file, matters: 92,662 records have only convention 2. Over the whole
+archive (2017 to 2026-12-10) the records read match the producer's own count of records with a
+wind, 11,408,225, year by year.
+
+Speeds are converted by the `units` the file states (`m s-1`, `m_per_sec`, `knot`); an unknown
+unit is an error, and a speed with no `units` takes the convention's own (m s-1, knots for 6).
+
+| Field | Meaning | Source |
+| --- | --- | --- |
+| `wind_speed` | Wind speed at the anemometer height, m s-1. | the convention used; knots converted |
+| `wind_direction_from` | Direction the wind blows from, degrees clockwise from north. | the convention used |
+| `ref_anemometer_height` | m above the surface; `null` where the file states none anywhere (10.7% of records: `sd1005`/`sd1006` 2017-2018, the 2019 Arctic `sd1033`-`sd1037` and `sd1041`, most of `sd3002`). No nominal value is assumed, nor one taken from another year of the same drone: the installed height changes between missions (`sd1036`: 4.9 m in 2021, 3.3 m in 2023). | `WIND_MEASUREMENT_HEIGHT_MEAN` or `wind_measurement_height_filtered` where the record has one, else the `installed_height` (Saildrone) or `sensor_height` (Oshen) attribute stated for the anemometer in that file: on the two wind variables used, else on another variable of the same anemometer (the other conventions' wind variables, `WWND_MEAN`, `GUST_WND_MEAN`, `wind_gust_filtered`, `wind_speed_of_gust`) |
+| `ref_anemometer_height_source` | Where `ref_anemometer_height` comes from: the per-record variable (`WIND_MEASUREMENT_HEIGHT_MEAN`), or `<variable>.<attribute>` for a stated installation (`UWND_MEAN.installed_height`, `GUST_WND_MEAN.installed_height`, `wind_speed_mean.sensor_height`). `null` when the height is. | the adapter |
+| `wind_variable` | The two variables the wind came from, for example `UWND_MEAN/VWND_MEAN`. | the convention used |
+| `source_dataset` | The PMEL ERDDAP dataset of the record, for example `sd1036_hurricane_2024`. | the file's `dataset`, by trajectory |
+| `wind_qc` | OceanSITES flag, as given: 0 missing, 1 highest quality, 2 default, 3 adjusted, 4 lower quality, 5 sensor failed. `null` without one. | `WND_QC` (2017-2020 missions only) |
+| `wind_dm` | Data mode, as given: 1 real-time, 5 delayed-mode. `null` without one. | `WND_DM` (2017-2020 missions only) |
+| `ref_air_temperature` | Air temperature, degree_C. | `TEMP_AIR_MEAN`, else `air_temperature_filtered`, else `air_temperature_mean` |
+| `ref_relative_humidity` | Relative humidity, percent (0-100). | `RH_MEAN`, else `relative_humidity_filtered`, else `relative_humidity_mean` (Oshen, which states units `1` but writes 0-100) |
+| `ref_air_pressure` | Air pressure at the sensor, hPa, not reduced to sea level. | `BARO_PRES_MEAN`, else `baro_pressure_filtered`, else `air_pressure_mean` |
+| `ref_sea_water_temperature` | Bulk sea water temperature, degree_C, from the shallowest sensor holding one. | `TEMP_DEPTH_HALFMETER_MEAN`, `rbr_coda_t_temperature_filtered`, `TEMP_CTD_RBR_MEAN`, `TEMP_CTD_MEAN`, `TEMP_SBE37_MEAN`, `sbe37_temperature_filtered`, `sea_surface_temperature_mean`, `sst_mean`, in that order |
+| `ref_<quantity>_height` | The height of the sensor the value came from, m above the surface, negative below it (`-0.5` for a thermistor 0.5 m deep). `null` without a value, or where the file states no height. | the `installed_height` (Saildrone) or `sensor_height` (Oshen) attribute of that variable |
+
+Nothing is converted to 10 m: the `ref_` fields carry what a conversion needs, the anemometer
+height and, for a stability-dependent one (COARE, for example), the air temperature, humidity,
+pressure and sea temperature of the record with the height or depth of each sensor. Each comes
+from the first of its variables holding a value at the record, in the order above, as the wind
+does; units are checked, not converted, since all are already in degree_C, percent and hPa. Over
+the whole archive they are present for 90.6% (air temperature and humidity), 87.5% (pressure) and
+92.1% (sea temperature) of the wind records, 97 to 99% for Oshen. The infrared skin temperatures
+of the files are uncompensated and are not read.
+
+A record is read when it has a time, a position and a wind; nothing is filtered for its value
+or its flags, and nothing is converted to 10 m. The anemometer of an Oshen C-Star is at
+0.65 m against 3.2 to 5.2 m for a Saildrone, so an Oshen speed reads about 17 to 18% lower in
+the same wind. A file can hold two source datasets of one period (a mission and its `_LWR`
+dataset): records that share a time are all kept, and `source_dataset` tells them apart.
+`ref_row_0based` is the record's position in the file's `obs` dimension. The manifest's
+`reference_selection` gives the source, the years and files read, the drones, and the files left
+out (outside the days, or without a wind variable).
 
 ### SAR angles of an IW, EW or SM scene
 
@@ -629,6 +699,9 @@ recorded, never used to filter. Where a reference differs:
 - **Wave buoys:** the same, over all the platforms of the daily files, kept with their flags
   and without any value filter. A `nrt` record is left out only when a `rep` record has the same
   platform, time and level.
+- **Sailing drones:** the same as buoys: every wind record of a drone inside the footprint and
+  the time window is kept, so a Saildrone reporting every minute gives up to about sixty points
+  per imagette at a 30 minute tolerance, and an Oshen every two minutes about thirty.
 
 ## 9. Assets
 

@@ -35,6 +35,14 @@ REFERENCE_PRODUCTS = {
         "point",
         "INSITU_CMEMS_WAVE_CERSAT",
     ),
+    # Sailing drones (Saildrone, Oshen), wind: the drone-year files of get_sailing_drone. The
+    # platform is the source, read from <reference_root>/<platform>/<platform>_concat; each file
+    # keeps its own maker as source ("Saildrone", "Oshen").
+    ("sailing_drone_wind", "pmel_erddap", "point"): (
+        "Sailing drones",
+        "point",
+        "INSITU_PMEL_SAILING_DRONE_WIND",
+    ),
 }
 # SAR product types a run can read.
 SAR_PRODUCT_TYPES = ("OCN", "SLC", "GRD")

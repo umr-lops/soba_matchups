@@ -176,6 +176,14 @@ ADAPTERS = {
 }
 
 
+# KNMI files a granule in the day folder of its name (orbit start, about the equator crossing),
+# but its header may start just after midnight: hscat_20240524_235912_hy_2b__28043_..._l2.nc,
+# in 2024/145, starts on 2024-05-25 at 00:02:13, and the next day's folder does not hold it. A
+# granule whose header starts on stop_date, at most this long after midnight, is kept in the run
+# of the day it is filed under (cases seen: 2, 6 and 15 minutes).
+LATE_GRANULE_START = timedelta(hours=1)
+
+
 class NoUsableReference(ValueError):
     """Every reference file of the requested days was skipped (empty or unreadable)."""
 
@@ -208,8 +216,19 @@ def reference_inputs(recipe, skipped=None):
                 raise
             skipped.append({**identity, "reason": str(exc)})
             continue
+        ref["starts_after_stop_date"] = False
         if not recipe.start_date <= ref["granule_start_day"] < recipe.stop_date:
-            raise ValueError(f"Granule start day outside requested range: {path}")
+            midnight = datetime.combine(recipe.stop_date, datetime.min.time(), timezone.utc)
+            header_start = ref.get("header_start")
+            if header_start is None or not (
+                midnight <= header_start < midnight + LATE_GRANULE_START
+            ):
+                raise ValueError(f"Granule start day outside requested range: {path}")
+            ref["starts_after_stop_date"] = True
+            logger.warning(
+                "Reference granule filed before stop_date but starting at %s; kept: %s",
+                header_start.isoformat(), path,
+            )
         ref["identity"] = identity
         references.append(ref)
     if not references:
@@ -487,7 +506,7 @@ def run(recipe):
             raise ValueError(f"Input changed during processing: {ref['path']}")
     # The manifest records the recipe, inputs, counts, matching rules and known limitations.
     manifest = {
-        "schema_version": 26,
+        "schema_version": 27,
         "status": "success" if items else "no_matches",
         "created_utc": iso(datetime.now(timezone.utc)),
         "library": "soba_matchups",
@@ -521,6 +540,10 @@ def run(recipe):
         },
         "reference_files": len(refs),
         "reference_files_skipped": skipped_references,
+        # Granules kept although their header starts just after stop_date (LATE_GRANULE_START).
+        "reference_files_starting_after_stop_date": [
+            ref["identity"]["path"] for ref in refs if ref["starts_after_stop_date"]
+        ],
         "reference_product": label,
         # Versions are recorded, not enforced; this lists every one used in the run.
         "reference_versions": sorted({ref["version"] for ref in refs}),

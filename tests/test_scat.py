@@ -1,4 +1,5 @@
 import gzip
+import json
 import shutil
 
 import numpy as np
@@ -277,3 +278,44 @@ def test_missing_version_attribute_is_recorded_as_unknown(tmp_path):
     path = tmp_path / "no_version.nc"
     ds.to_netcdf(path)
     assert read_reference(path)["version"] == "unknown"
+
+
+def _start_after_midnight(local_recipe, start_time):
+    """Make the second synthetic granule's header start on the next day at start_time."""
+    path = next((local_recipe.parent / "reference").rglob("SYNTHETIC_HSCAT_002.nc"))
+    with xr.open_dataset(path) as ds:
+        ds = ds.load()
+    ds.attrs.update(start_date="2026-06-30", start_time=start_time,
+                    stop_date="2026-06-30", stop_time="01:59:00")
+    ds.to_netcdf(path)
+    return path
+
+
+def test_a_granule_filed_on_the_day_but_starting_just_after_midnight_is_kept(local_recipe):
+    from soba_matchups.config import load_recipe
+    from soba_matchups.pipeline import reference_inputs
+
+    path = _start_after_midnight(local_recipe, "00:02:13")
+    refs = reference_inputs(load_recipe(local_recipe))
+    assert {r["identity"]["path"]: r["starts_after_stop_date"] for r in refs} == {
+        str(p): p == path for p in sorted(path.parent.glob("*.nc"))
+    }
+
+
+def test_a_granule_starting_an_hour_or_more_after_stop_date_still_fails(local_recipe):
+    from soba_matchups.config import load_recipe
+    from soba_matchups.pipeline import reference_inputs
+
+    _start_after_midnight(local_recipe, "01:00:00")
+    with pytest.raises(ValueError, match="Granule start day outside requested range"):
+        reference_inputs(load_recipe(local_recipe))
+
+
+def test_the_manifest_lists_the_granules_starting_after_stop_date(local_recipe):
+    from soba_matchups.cli import main
+
+    path = _start_after_midnight(local_recipe, "00:15:12")
+    assert main(["run", "--recipe", str(local_recipe)]) == 0
+    manifest = json.loads((local_recipe.parent / "result/manifest.json").read_text())
+    assert manifest["reference_files_starting_after_stop_date"] == [str(path)]
+    assert manifest["reference_files"] == 2

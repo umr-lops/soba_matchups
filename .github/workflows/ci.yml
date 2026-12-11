@@ -25,3 +25,25 @@ jobs:
           key: pre-commit-${{ runner.os }}-py312-${{ hashFiles('.pre-commit-config.yaml') }}
       - run: pixi run lint --show-diff-on-failure
       - run: pixi run test
+
+  # Coverage badge of the README: on main only, the tests run again with coverage and
+  # python-coverage-comment-action stores the badge (and an HTML report) in the branch
+  # python-coverage-comment-action-data, which it creates at its first run.
+  coverage:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the coverage data to python-coverage-comment-action-data
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          locked: true
+          cache: true
+      - run: pixi run coverage
+      - uses: py-cov-action/python-coverage-comment-action@281cb0dcb5b15d4773037d51873558fddc5a7df8 # v4.7
+        with:
+          GITHUB_TOKEN: ${{ github.token }}
+          ACTIVITY: save_coverage_data_files

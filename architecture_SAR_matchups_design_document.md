@@ -666,7 +666,11 @@ In a container, bind the KNMI tree at its real path and use that path as
   Files with no wind record in the requested days are in `reference_files_skipped`, as are the
   altimeter and SWOT files that cannot be opened (a damaged file); a file that opens but is
   wrong still stops the run.
-  `schema_version` is 26: a GRD run keeps one resolution per acquisition. When products of a
+  `schema_version` is 27: a reference granule whose header starts on `stop_date`, less than an
+  hour after midnight, is kept in the run that reads its folder instead of failing it (KNMI files
+  a granule under the day of its name, e.g. `hscat_20240524_235912_hy_2b__28043_..._l2.nc` in
+  `2024/145` starts at 2024-05-25 00:02:13, and the next day's folder does not hold it); the
+  manifest lists them in `reference_files_starting_after_stop_date`. Since 26, a GRD run keeps one resolution per acquisition. When products of a
   better resolution (H, then M, then F) of the same mission and datatake cover the whole time
   span of a GRD product (SAFE name times), it is left out and listed in
   `discovery.grd_superseded` with the products that cover it; the manifest counts them in

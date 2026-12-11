@@ -353,7 +353,7 @@ def test_rcm_run_writes_one_item_per_scene_named_after_the_rcm_title(rcm):
     assert dateline["properties"]["sarmatchup:n_coloc_points"] == 6
     assert dateline["properties"]["sarmatchup:sar_platform"] == "rcm-1"
     manifest = json.loads((output / "manifest.json").read_text())
-    assert manifest["schema_version"] == 26 and manifest["sar_platform"] == "rcm"
+    assert manifest["schema_version"] == 27 and manifest["sar_platform"] == "rcm"
     assert manifest["sar_mode"] is None and manifest["stac_items"] == 2
     assert manifest["discovery"]["duplicates_dropped"] == [{"product": REPEAT, "kept": SCENE}]
     assert manifest["rules"]["imagette_mapping"] == rp.SCENE_MAPPING

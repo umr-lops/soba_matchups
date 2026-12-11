@@ -15,6 +15,8 @@ import tomllib
 # processing version is accepted; each file is checked against the expected variables, units and
 # conventions.
 REFERENCE_PRODUCTS = {
+    ("ascat", "metop-a", "25km"): ("MetOp-A ASCAT", "25.0 km", "KNMI_ASCAT_METOPA_25KM"),
+    ("ascat", "metop-a", "12.5km"): ("MetOp-A ASCAT", "12.5 km", "KNMI_ASCAT_METOPA_12P5KM"),
     ("ascat", "metop-b", "25km"): ("MetOp-B ASCAT", "25.0 km", "KNMI_ASCAT_METOPB_25KM"),
     ("ascat", "metop-b", "12.5km"): ("MetOp-B ASCAT", "12.5 km", "KNMI_ASCAT_METOPB_12P5KM"),
     ("ascat", "metop-b", "5.7km"): ("MetOp-B ASCAT", "5.7 km", "KNMI_ASCAT_METOPB_5P7KM"),

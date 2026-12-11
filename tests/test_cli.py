@@ -112,6 +112,16 @@ def test_coarse_candidates_preserve_quantized_header_boundary_match(local_recipe
 @pytest.mark.parametrize(
     "sensor,platform,resolution,version,source,pixel,suffix",
     [
+        ("ascat", "metop-a", "25km", "3202", "MetOp-A ASCAT", "25.0 km", "KNMI_ASCAT_METOPA_25KM"),
+        (
+            "ascat",
+            "metop-a",
+            "12.5km",
+            "3202",
+            "MetOp-A ASCAT",
+            "12.5 km",
+            "KNMI_ASCAT_METOPA_12P5KM",
+        ),
         ("ascat", "metop-b", "25km", "3202", "MetOp-B ASCAT", "25.0 km", "KNMI_ASCAT_METOPB_25KM"),
         (
             "ascat",
@@ -182,7 +192,7 @@ def test_knmi_cli_product_labels_and_actual_provenance(
     assert main(["run", "--recipe", str(local_recipe)]) == 0
     result = local_recipe.parent / "result"
     manifest = json.loads((result / "manifest.json").read_text())
-    assert manifest["schema_version"] == 25
+    assert manifest["schema_version"] == 26
     assert manifest["reference_product"] == f"KNMI_{suffix.split('_', 1)[1]}"
     assert manifest["stac_items"] == 2
     assert manifest["imagettes_skipped"] == 0

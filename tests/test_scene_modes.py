@@ -303,7 +303,7 @@ def test_iw_run_writes_one_item_per_scene_with_angles(scenes):
     assert main(["run", "--recipe", str(scenes)]) == 0
     result = scenes.parent / "iw_result"
     manifest = json.loads((result / "manifest.json").read_text())
-    assert manifest["sar_mode"] == "IW" and manifest["schema_version"] == 25
+    assert manifest["sar_mode"] == "IW" and manifest["schema_version"] == 26
     assert manifest["rules"]["imagette_mapping"] == sp.SCENE_MAPPING
     assert manifest["sar_angles"]["errors"] == []
     names = sorted(p.name for p in (result / "items").iterdir())
@@ -981,3 +981,60 @@ def test_iw_slc_run_writes_one_item_per_scene_linking_the_safe_folder(scenes):
     assert item["properties"]["sarmatchup:sar_product_type"] == "SLC"
     assert item["assets"]["sar"]["href"] == safe.as_uri()
     assert "sarmatchup:imagette_index" not in item["properties"]
+
+
+def grd_name(resolution, start, stop, datatake="03E0BB", mission="S1A", mode="EW"):
+    """An EW (or IW) GRD SAFE name of the given resolution and HHMMSS times on DAY."""
+    day = DAY.replace("-", "")
+    return (
+        f"{mission}_{mode}_GRD{resolution}_1SDH_{day}T{start}_{day}T{stop}"
+        f"_033465_{datatake}_AB12.SAFE"
+    )
+
+
+def test_a_grd_covered_by_a_better_resolution_of_the_same_datatake_is_superseded():
+    from datetime import datetime
+
+    def span(resolution, start, stop, datatake="03E0BB"):
+        name = grd_name(resolution, start, stop, datatake)
+        times = [datetime.strptime(f"{DAY}T{t}", "%Y-%m-%dT%H%M%S") for t in (start, stop)]
+        return resolution, *times, name
+
+    high = [span("H", "120000", "120100"), span("H", "120100", "120200")]
+    covered = span("M", "120030", "120130")  # across the two GRDH slices
+    partly = span("M", "120130", "120300")  # beyond the last GRDH slice
+    other = span("M", "120000", "120100", datatake="03E0BC")  # another datatake
+    spans = {("S1A", "03E0BB"): [*high, covered, partly], ("S1A", "03E0BC"): [other]}
+    assert sp.superseded_grd(spans) == {covered[3]: sorted(h[3] for h in high)}
+    # A gap between the better slices leaves the product in.
+    gapped = {("S1A", "03E0BB"): [high[0], span("H", "120110", "120200"), covered]}
+    assert sp.superseded_grd(gapped) == {}
+    # F gives way to M and H; H never does.
+    fine = span("F", "120000", "120030")
+    assert sp.superseded_grd({("S1A", "03E0BB"): [fine, covered]}) == {}
+    assert sp.superseded_grd({("S1A", "03E0BB"): [fine, span("M", "120000", "120100")]}) == {
+        fine[3]: [grd_name("M", "120000", "120100")]
+    }
+
+
+def test_grd_discovery_keeps_the_grdh_and_lists_the_superseded_grdm(tmp_path):
+    footprint = [moved(EW, 0.5, 0.5)]
+    high = grd_name("H", "120000", "120100")
+    medium = grd_name("M", "120000", "120100")
+    alone = grd_name("M", "121000", "121100", datatake="03E0BC")
+    write_day(tmp_path, [
+        row(high, footprint, f"{DAY}T12:00:00.1Z", f"{DAY}T12:01:00.2Z"),
+        row(medium, footprint, f"{DAY}T12:00:00.1Z", f"{DAY}T12:01:00.2Z"),
+        row(alone, footprint, f"{DAY}T12:10:00.1Z", f"{DAY}T12:11:00.2Z"),
+    ])
+    products, provenance = sp.discover_parquet(
+        f"{DAY}T00:00:00Z", f"{DAY}T23:59:59Z", ("S1A",), tmp_path, None,
+        product_type="GRD", mode="EW",
+    )
+    assert [p["Name"] for p in products] == [high, alone]
+    assert provenance["grd_superseded"] == [{"safe": medium, "by": [high]}]
+    # OCN runs have no such list.
+    _, provenance = sp.discover_parquet(
+        f"{DAY}T00:00:00Z", f"{DAY}T23:59:59Z", ("S1A",), tmp_path, None, mode="EW"
+    )
+    assert "grd_superseded" not in provenance

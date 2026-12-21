@@ -256,11 +256,13 @@ def test_the_archive_links_each_record_to_the_product_overlapping_it_longest(rs2
     by_name = {p["Name"]: p for p in products}
     first = by_name[SCENE]
     # The first frame and its placeholder copy overlap the record equally: the real order first.
-    assert [a["folder"] for a in first["ArchiveProducts"]] == [str(day / FIRST), str(day / PLACEHOLDER)]
+    folders = [a["folder"] for a in first["ArchiveProducts"]]
+    assert folders == [str(day / FIRST), str(day / PLACEHOLDER)]
     assert first["ArchiveProducts"][0]["product_type"] == "SGF"
     assert first["ArchiveProducts"][0]["overlap_seconds"] == pytest.approx(29.4)
     scene = first["Imagettes"][0]
-    assert scene["available"] and scene["href"] == (day / FIRST).as_uri() and scene["Title"] == FIRST
+    assert scene["available"] and scene["Title"] == FIRST
+    assert scene["href"] == (day / FIRST).as_uri()
     # The next frame overlaps the first record by 5 seconds too, but belongs to its own.
     following = by_name["RS2_20260629_120025_W2_HH_HV_RAW_200"]
     assert [a["folder"] for a in following["ArchiveProducts"]] == [str(day / NEXT)]

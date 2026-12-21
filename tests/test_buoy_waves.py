@@ -179,6 +179,50 @@ def test_a_file_with_no_record_in_the_days_is_skippable(waves):
         read(path)
 
 
+def drop_columns(root, tree, names):
+    """Rewrite the daily file of DAY in one tree without these columns."""
+    day = date.fromisoformat(DAY)
+    path = root / tree / f"{day.year:04d}" / f"{day.timetuple().tm_yday:03d}"
+    path = path / "cmems_wave_20260629000000.parquet"
+    frame = pd.read_parquet(path)
+    frame = frame.reset_index().drop(columns=names).set_index(
+        [c for c in ("id", "time", "z") if c not in names]
+    )
+    frame.to_parquet(path)
+    return path
+
+
+def test_a_file_without_the_optional_columns_is_read_with_empty_values(waves, caplog):
+    from soba_matchups.adapters import buoy_waves
+
+    path = drop_columns(waves, "rep", ["POSITION_QC", "TIME_QC", "VHM0", "VHM0_QC"])
+    read = buoy_waves.reader(recipe_for(waves))
+    with caplog.at_level("WARNING"):
+        ref = read(path)
+    values = ref["fields_at"](np.arange(len(ref["time"])))
+    assert len(ref["time"]) == 5
+    assert np.isnan(values["position_qc"]).all() and np.isnan(values["time_qc"]).all()
+    assert np.isnan(values["vhm0"]).all() and np.isnan(values["vhm0_qc"]).all()
+    assert np.isfinite(values["swh"]).sum() == 4  # the wave height is still read
+    assert "POSITION_QC" in caplog.text and path.name in caplog.text
+
+
+def test_a_file_without_a_wave_height_column_is_skippable(waves):
+    from soba_matchups.adapters import SkippableReference, buoy_waves
+
+    path = drop_columns(waves, "rep", ["swh"])
+    with pytest.raises(SkippableReference, match="wave height"):
+        buoy_waves.reader(recipe_for(waves))(path)
+
+
+def test_a_file_without_a_required_column_names_the_file_and_the_column(waves):
+    from soba_matchups.adapters import buoy_waves
+
+    path = drop_columns(waves, "rep", ["lat"])
+    with pytest.raises(ValueError, match=r"cmems_wave_20260629000000\.parquet: no lat column"):
+        buoy_waves.reader(recipe_for(waves))(path)
+
+
 def test_the_safe_pass_agrees_with_the_exact_test_and_keeps_strict_bounds():
     from soba_matchups.adapters import buoy_waves, scat
 

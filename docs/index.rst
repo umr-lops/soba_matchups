@@ -105,6 +105,43 @@ calibrated for each beam: a beam without one leaves them null, and a point more 
 of latitude outside its beam's calibration data has ``sar_angles_extrapolated`` set. Nothing is
 validated above 57 degrees of latitude.
 
+RADARSAT-2
+----------
+
+Set ``sar_platform = "rs2"`` to match RADARSAT-2 acquisitions, with any reference product, by
+replacing the Sentinel-1 SAR-side keys of its example with
+
+.. code-block:: toml
+
+   sar_platform = "rs2"
+   sar_missions = ["RS2"]
+   product_type = "RAW"
+   # sar_beams = ["SCW*", "W*"]
+   sar_parquet_root = "/scale/project/lops-siam-sentinel1-workbench/data/ifremer/metadata_eodms_rs2/daily_parquet_files"
+   # Optional: the local L1 archive, <polarizations>/<YYYY>/<DOY>/<product>.
+   sar_archive_root = "/legacy/project/cersat/public/cache/project/sarwing/data/RS2/L1"
+
+The EODMS RADARSAT-2 daily files (``rs2_<YYYY-MM-DD>.parquet``, 2008 onwards) are the RAW
+catalogue: they list acquisitions, not processed products, so ``product_type`` is ``RAW``. The
+local archive holds a few hundred L1 products (SGF, SCF, nearly all ScanSAR Wide) processed from
+some of them; each is tied to its record through the ``imageId`` of its ``product.xml`` and the
+time it overlaps. A scene links that product, or else its EODMS record (and is listed as
+unavailable when an archive was given). ``sar_mode`` and ``sar_archive_layout`` are refused.
+Every beam (the catalogue's ``position``, for example ``SCWA``, ``W2`` or ``U15W2``) is read
+unless ``sar_beams`` narrows them. The EODMS title is not unique, so an Item is named
+``RS2_<date>_<time>_<beam>_<polarizations>_RAW_<record id>__<PRODUCT>.json``; repeats of one
+acquisition segment are left out (``discovery.duplicates_dropped``). Items carry
+``sarmatchup:sar_look_side`` (``right``, or ``left`` on a few percent of the catalogue).
+
+The points' heading, incidence and elevation come from ``s1-geometry``'s RADARSAT-2 model,
+from the footprint, pass direction, look side and beam. The heading is within 0.085 degree RMSE
+of the L1 geolocation grids. Its uncertainty, 0.15 degree, is given between 51 S and 57 N, where
+it was validated. Incidence and elevation are calibrated for the ScanSAR beams SCWA, SCWB, SCNA
+and SCNB (``sar_angles_anchor`` ``beam``; SCWA: 0.074 degree incidence RMSE). For any other beam
+they are estimated from the catalogue's ``incidenceAngle`` (``catalogue``, flagged extrapolated,
+0.3 degree uncertainty). A footprint reaching beyond 80 degrees of latitude, near the orbit's
+turning latitude, gets no angles.
+
 Many days on Slurm
 ------------------
 

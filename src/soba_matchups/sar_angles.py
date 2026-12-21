@@ -1,9 +1,10 @@
 """SAR incidence, elevation and ground heading of matched points, from the s1-geometry library.
 
 The library works from the product footprint alone and needs no orbit file: for WV one ring per
-imagette, in time order; for an IW, EW or SM scene its four corners; for an RCM scene its four
-corners, pass direction and beam. A product it cannot handle never stops a run: its points get
-null angles and the product is named in the manifest.
+imagette, in time order; for an IW, EW or SM scene its four corners; for an RCM or RADARSAT-2
+scene its four corners, pass direction and beam (and, for RADARSAT-2, its look side). A product
+it cannot handle never stops a run: its points get null angles and the product is named in the
+manifest.
 """
 
 import logging
@@ -63,6 +64,23 @@ RCM_FIELDS = {
         " incidence"
     ),
 }
+# RADARSAT-2 points also say what fixed their incidence and elevation: the beam's s1-geometry
+# calibration, or the catalogue's incidenceAngle for a beam without one.
+RS2_FIELDS = {
+    **RCM_FIELDS,
+    "sar_angles_anchor": (
+        "RADARSAT-2 only: 'beam' when incidence and elevation come from the beam's s1-geometry"
+        " calibration, 'catalogue' when they are anchored on the catalogue's incidenceAngle (a"
+        " beam without calibration; an estimate, flagged extrapolated); null without incidence"
+    ),
+}
+# RADARSAT-2 footprints reaching beyond this latitude (degrees) get no angles. s1-geometry's RS2
+# model tells the along-track edges from the across-track ones by the circular-orbit azimuth,
+# which stops being defined at the orbit's turning latitude (81.4 degrees for RADARSAT-2):
+# against the direction of consecutive scenes of one datatake it picks the wrong pair on under
+# 1% of footprints up to 80 degrees, 3% at 80-81 and 42-73% beyond, while the right picks agree
+# to 0.1 degree (median).
+RS2_MAX_LAT = 80.0
 # The model fits the track on the two subswath chains, so it needs two imagettes of each.
 MIN_IMAGETTES = 4
 # Largest relative difference between the swath width the library measured and the scene's own
@@ -534,6 +552,105 @@ def add_rcm_angles(name, corners, beam, points, orbit_direction=None):
         text = f"beam {beam} has no s1-geometry profile; incidence and elevation left null"
         return _report(name, "; ".join([text, *problems]), warning=not problems)
     return _report(name, "; ".join(problems)) if problems else None
+
+
+def add_rs2_angles(
+    name, corners, beam, points, orbit_direction=None, look_side=None, catalogue_incidence=None
+):
+    """Write the SAR angle fields of a RADARSAT-2 scene's points in place; return the problem.
+
+    corners are the scene's four catalogue corners, longitudes continuous across 180; beam is
+    the catalogue's position (for example SCWA), orbit_direction its pass direction, look_side
+    its lookOrientation ("right" or "left") and catalogue_incidence its incidenceAngle.
+    s1-geometry's RS2 model (s1_geometry.rs2) reads the flight direction off the footprint's
+    along-track edges, as RCM's does: the heading at each point adds the meridian convergence
+    across the swath, with an uncertainty only where it was validated (footprint centre between
+    51 S and 57 N). Incidence and elevation come from the beam's calibration (ScanSAR SCWA, SCWB,
+    SCNA, SCNB), with its leave-one-product-out uncertainty; for any other beam they are
+    anchored on catalogue_incidence, flagged extrapolated and anchor "catalogue". A beam with
+    neither leaves them null and is reported as a warning, and so does a scene without a look
+    side, whose near and far range cannot be told apart (its heading is still written).
+
+    A footprint reaching beyond RS2_MAX_LAT gets no angles at all, as a warning. A point outside
+    the footprint keeps null fields without being reported; one inside it that the model places
+    outside its own keeps its edge distances and is reported.
+    """
+    for point in points:
+        point.update({key: None for key in RS2_FIELDS})
+    if not points:
+        return None
+    if not corners or len(corners) != 4:
+        return _report(name, f"the footprint has {len(corners or [])} corners, not 4; no angles")
+    if orbit_direction not in ("ascending", "descending"):
+        return _report(name, "no pass direction in the catalogue; no angles")
+    if max(abs(lat) for _, lat in corners) > RS2_MAX_LAT:
+        text = (
+            f"the footprint reaches beyond {RS2_MAX_LAT:g} degrees of latitude, where the model"
+            " cannot tell its along-track edges; no angles"
+        )
+        return _report(name, text, warning=True)
+    try:
+        from s1_geometry.rs2 import estimate_rs2_angles, rs2_footprint
+
+        look = (look_side or "right").capitalize()
+        scene = rs2_footprint(corners, orbit_direction, look)
+        ring = _corners_by_role(corners, orbit_direction, bearing=scene.heading_deg)
+    except Exception as exc:  # the library raises ValueError; any failure leaves null
+        return _report(name, f"{type(exc).__name__}: {exc}")
+    if catalogue_incidence is not None and not np.isfinite(catalogue_incidence):
+        catalogue_incidence = None
+    footprint = Polygon(ring)
+    middle = float(np.mean([lon for lon, _ in ring]))
+    failures, outside_model, anchor = {}, 0, None
+    for point in points:
+        lon = middle + ((point["ref_lon"] - middle + 180) % 360 - 180)
+        if not footprint.covers(Point(lon, point["ref_lat"])):
+            continue
+        along, across = edge_distances_m(ring, lon, point["ref_lat"])
+        point["sar_distance_to_along_track_edge"] = _finite(along)
+        point["sar_distance_to_cross_track_edge"] = _finite(across)
+        try:
+            angles = estimate_rs2_angles(
+                corners, lon, point["ref_lat"], orbit_direction, beam, look,
+                catalogue_incidence=catalogue_incidence, on_outside="nan",
+            )
+        except Exception as exc:  # the library raises ValueError
+            text = f"{type(exc).__name__}: {exc}"
+            failures[text] = failures.get(text, 0) + 1
+            continue
+        if not np.isfinite(angles.heading_deg):
+            outside_model += 1
+            continue
+        anchor = angles.anchor
+        point["sar_ground_heading"] = _finite(angles.heading_deg)
+        point["sar_ground_heading_uncertainty"] = _finite(angles.heading_uncertainty_deg)
+        incidence = _finite(angles.incidence_deg)
+        if incidence is None or look_side is None:
+            continue
+        point["sar_incidence_angle"] = incidence
+        point["sar_elevation_angle"] = _finite(angles.elevation_deg)
+        point["sar_incidence_angle_uncertainty"] = _finite(angles.incidence_uncertainty_deg)
+        point["sar_elevation_angle_uncertainty"] = _finite(angles.elevation_uncertainty_deg)
+        point["sar_angles_coarse"] = False
+        point["sar_angles_extrapolated"] = bool(angles.extrapolated)
+        point["sar_angles_anchor"] = angles.anchor
+    problems = [f"{n} of {len(points)} points: {t}" for t, n in failures.items()]
+    if outside_model:
+        problems.append(
+            f"{outside_model} of {len(points)} points inside the footprint lie outside"
+            " s1-geometry's RS2 footprint; their angles are null"
+        )
+    expected = []
+    if anchor == "none":
+        expected.append(
+            f"beam {beam} has no s1-geometry calibration and the catalogue no incidenceAngle;"
+            " incidence and elevation left null"
+        )
+    elif anchor is not None and look_side is None:
+        expected.append("no look side in the catalogue; incidence and elevation left null")
+    if expected or problems:
+        return _report(name, "; ".join([*expected, *problems]), warning=not problems)
+    return None
 
 
 def library_version():

@@ -21,10 +21,12 @@ from soba_matchups.config import REFERENCE_PRODUCTS
 from soba_matchups.distance_to_coast import DistanceToCoast
 from soba_matchups.sar_angles import (
     RCM_FIELDS as RCM_ANGLE_FIELDS,
+    RS2_FIELDS as RS2_ANGLE_FIELDS,
     SCENE_FIELDS as SCENE_ANGLE_FIELDS,
     WV_FIELDS as WV_ANGLE_FIELDS,
     add_angles,
     add_rcm_angles,
+    add_rs2_angles,
     add_scene_angles,
     library_version,
     scene_geometry_problem,
@@ -36,6 +38,12 @@ from soba_matchups.rcm_parquet import (
     SCENE_TIME_SOURCE as RCM_SCENE_TIME_SOURCE,
     decode_rcm_name,
     discover_rcm,
+)
+from soba_matchups.rs2_parquet import (
+    SCENE_MAPPING as RS2_SCENE_MAPPING,
+    SCENE_TIME_SOURCE as RS2_SCENE_TIME_SOURCE,
+    decode_rs2_name,
+    discover_rs2,
 )
 from soba_matchups.sar_parquet import (
     IMAGETTE_MAPPING,
@@ -141,6 +149,55 @@ RCM_LIMITATIONS = [
     "Parquet files and references use SHA256.",
 ]
 
+# RADARSAT-2 (sar_platform "rs2"): the scene comes from the EODMS RADARSAT-2 daily parquet files.
+RS2_LIMITATIONS = [
+    "SAR metadata comes from the EODMS RADARSAT-2 daily parquet files; no product is opened,"
+    " nothing is fetched. That catalogue lists RAW acquisitions (Radarsat2RawProducts), not"
+    " processed products: an Item names an acquisition.",
+    "With sar_archive_root, a scene links the archive's L1 product processed from it (SGF or"
+    " SCF, mostly ScanSAR Wide; a few hundred products in all): the product.xml's imageId names"
+    " the datatake, and of that datatake's records the product goes to the one its zero-Doppler"
+    " span overlaps longest. Scenes it lacks are matched, link their EODMS record and are listed"
+    " as unavailable; without sar_archive_root every scene links its EODMS record.",
+    "One catalogue record is one scene and one Item: its footprint (four corners, split at the"
+    " dateline when it crosses it) and its acquisition start and end. Every beam (the"
+    " catalogue's position, for example SCWA or U15W2) is read unless sar_beams narrows them;"
+    " the beam is the Item's instrument mode. The EODMS title is not unique, so the scene name"
+    " ends with the EODMS record id.",
+    "The catalogue lists one acquisition segment several times: one record is kept per beam,"
+    " start, end and polarizations (the lowest record id) and the others are listed in"
+    " discovery.duplicates_dropped.",
+    "Footprints are polygons in longitude/latitude with straight edges; a footprint around a"
+    " pole, or not one valid polygon once its longitudes are made continuous, is left out and"
+    " listed in discovery.safes_skipped.",
+    "SAR angles come from s1-geometry's RADARSAT-2 model (s1_geometry.rs2), from the"
+    " footprint, the catalogue pass direction (sarmatchup:sar_orbit_direction, unchecked), look"
+    " side and beam; no product is opened. sar_ground_heading is geometric: the footprint's"
+    " along-track direction plus the meridian convergence across the swath. Against the L1"
+    " geolocation grids of the local archive (51 S to 57 N) its error has a p95 of 0.15"
+    " degree, its sar_ground_heading_uncertainty; outside that band the uncertainty is null."
+    " Near the orbit's turning latitude (81.4) the model can take the across-track edges for"
+    " the along-track ones (on 42-73% of footprints beyond 81 degrees, against the direction"
+    " of consecutive scenes of one datatake), so a footprint reaching beyond 80 degrees gets"
+    " no angles and is listed in sar_angles.errors.",
+    "sar_incidence_angle and sar_elevation_angle follow the beam's s1-geometry calibration"
+    " across the swath for the four ScanSAR beams it has one for (SCWA on 534 archive"
+    " products; SCWB, SCNA and SCNB on two each), with its leave-one-product-out RMSE as"
+    " uncertainty; sar_angles_anchor is then 'beam'. Any other beam is anchored on the"
+    " catalogue's incidenceAngle (an integer per beam, taken as its far edge less 0.55 degree,"
+    " an offset measured on the four ScanSAR beams only): sar_angles_anchor 'catalogue',"
+    " sar_angles_extrapolated true, uncertainty 0.3 degree (the integer's quantisation), an"
+    " estimate rather than a calibration. A scene without a look side keeps its heading and"
+    " edges but no incidence.",
+    "sar_distance_to_along_track_edge and sar_distance_to_cross_track_edge are great-circle"
+    " distances (sphere of radius 6371008.8 m) to the footprint's straight-lined edges, whose"
+    " roles are those of s1-geometry's RS2 model.",
+    "RADARSAT-2 looks right or left (sarmatchup:sar_look_side; left on a few percent of the"
+    " catalogue): the radar looks 90 degrees clockwise of the heading when right,"
+    " counter-clockwise when left.",
+    "Parquet files and references use SHA256.",
+]
+
 # RCM point fields whose meaning differs from Sentinel-1's (s1_geometry.rcm).
 RCM_UNITS = {
     "sar_ground_heading_uncertainty": (
@@ -157,6 +214,28 @@ RCM_UNITS = {
     ),
     "sar_angles_coarse": "always false for RCM when there are angles, null without",
 }
+# RADARSAT-2 point fields whose meaning differs from Sentinel-1's (s1_geometry.rs2).
+RS2_UNITS = {
+    "sar_ground_heading_uncertainty": (
+        "degrees: RADARSAT-2, s1-geometry's RS2 heading uncertainty (0.15, the p95 of its error"
+        " against the L1 geolocation grid); null for a footprint centred outside 51 S to 57 N,"
+        " where it is not validated"
+    ),
+    "sar_incidence_angle_uncertainty": (
+        "degrees: RADARSAT-2, the leave-one-product-out RMSE of the beam's s1-geometry"
+        " calibration (null for a beam with too few products), or 0.3 when anchored on the"
+        " catalogue's incidenceAngle"
+    ),
+    "sar_elevation_angle_uncertainty": (
+        "degrees: RADARSAT-2, as sar_incidence_angle_uncertainty, for the elevation angle"
+    ),
+    "sar_angles_coarse": "always false for RADARSAT-2 when there are angles, null without",
+    "sar_angles_extrapolated": (
+        "RADARSAT-2: true when the point lies more than 10 degrees of latitude outside its"
+        " beam's calibration data, and always when anchored on the catalogue; false otherwise;"
+        " null without incidence"
+    ),
+}
 
 # Per SAR source: how imagettes are tied to footprints, where their times come from, and the
 # known limitations copied into the manifest.
@@ -169,6 +248,7 @@ SOURCE_RULES = {
     "parquet": (IMAGETTE_MAPPING, TIME_SOURCE, PARQUET_LIMITATIONS),
     "scenes": (SCENE_MAPPING, SCENE_TIME_SOURCE, SCENE_LIMITATIONS),
     "rcm": (RCM_SCENE_MAPPING, RCM_SCENE_TIME_SOURCE, RCM_LIMITATIONS),
+    "rs2": (RS2_SCENE_MAPPING, RS2_SCENE_TIME_SOURCE, RS2_LIMITATIONS),
 }
 
 logger = logging.getLogger(__name__)
@@ -288,11 +368,14 @@ def run(recipe):
     end = iso(max(ref["coverage_end"] for ref in refs) + delta + precision)
     from_parquet = recipe.sar_parquet_root is not None
     rcm = recipe.sar_platform == "rcm"
+    rs2 = recipe.sar_platform == "rs2"
+    # RCM and RADARSAT-2 come from EODMS catalogues: each product's mode is its beam.
+    eodms = rcm or rs2
     # IW, EW and SM are matched per scene (one OCN product, one Item), from the parquet files;
-    # so is RCM, from the EODMS ones.
+    # so are RCM and RADARSAT-2, from the EODMS ones.
     source = (
-        "rcm"
-        if rcm
+        recipe.sar_platform
+        if eodms
         else "scenes"
         if recipe.sar_mode != "WV"
         else "parquet"
@@ -303,6 +386,17 @@ def run(recipe):
     unit = "imagette" if recipe.sar_mode == "WV" else "scene"
     if rcm:
         products, discovery = discover_rcm(
+            start,
+            end,
+            recipe.sar_missions,
+            recipe.sar_parquet_root,
+            recipe.sar_archive_root,
+            product_type=recipe.product_type,
+            beams=recipe.sar_beams,
+        )
+        verify_inputs = verify_parquet_inputs
+    elif rs2:
+        products, discovery = discover_rs2(
             start,
             end,
             recipe.sar_missions,
@@ -353,14 +447,15 @@ def run(recipe):
 
     # Stage 1 tests each whole SAFE; stage 2 tests each imagette on its own footprint and clock.
     for product in products:
-        # An RCM product's mode is its beam: every beam is read unless sar_beams narrows them.
-        fields = (decode_rcm_name if rcm else decode_safe_name)(product["Name"])
+        # An EODMS product's mode is its beam: every beam is read unless sar_beams narrows them.
+        decode = decode_rcm_name if rcm else decode_rs2_name if rs2 else decode_safe_name
+        fields = decode(product["Name"])
         if fields["producttype"] != recipe.product_type or (
-            not rcm and fields["mode"] != recipe.sar_mode
+            not eodms and fields["mode"] != recipe.sar_mode
         ):
             raise ValueError(
-                f"SAR product {product['Name']} does not match the {recipe.sar_mode or 'RCM'}"
-                f" {recipe.product_type} request"
+                f"SAR product {product['Name']} does not match the"
+                f" {recipe.sar_mode or recipe.sar_platform} {recipe.product_type} request"
             )
         candidates = [
             (
@@ -375,9 +470,9 @@ def run(recipe):
         if not any(len(indices) for _, indices in candidates):
             safes_without_candidates += 1
             continue
-        # The rejection reads the footprint with the Sentinel-1 model; RCM has its own, which
-        # picks the along-track edges itself and needs no such check.
-        if recipe.sar_mode != "WV" and not rcm:
+        # The rejection reads the footprint with the Sentinel-1 model; RCM's and
+        # RADARSAT-2's pick the along-track edges themselves and need no such check.
+        if recipe.sar_mode != "WV" and not eodms:
             problem = scene_geometry_problem(
                 product.get("SceneRing"),
                 product.get("OrbitDirection"),
@@ -491,6 +586,16 @@ def run(recipe):
                 flat,
                 product.get("OrbitDirection"),
             )
+        elif rs2:
+            error = add_rs2_angles(
+                product["Name"],
+                product.get("SceneRing"),
+                fields["mode"],
+                flat,
+                product.get("OrbitDirection"),
+                product.get("LookSide"),
+                product.get("CatalogueIncidence"),
+            )
         else:
             error = add_scene_angles(
                 product["Name"],
@@ -515,7 +620,7 @@ def run(recipe):
             raise ValueError(f"Input changed during processing: {ref['path']}")
     # The manifest records the recipe, inputs, counts, matching rules and known limitations.
     manifest = {
-        "schema_version": 27,
+        "schema_version": 28,
         "status": "success" if items else "no_matches",
         "created_utc": iso(datetime.now(timezone.utc)),
         "library": "soba_matchups",
@@ -523,7 +628,7 @@ def run(recipe):
         "resolved_recipe": recipe.resolved(),
         "recipe_input": file_identity(recipe.path),
         "sar_platform": recipe.sar_platform,
-        # None for RCM: each Item's mode is its product's beam.
+        # None for RCM and RADARSAT-2: each Item's mode is its product's beam.
         "sar_mode": recipe.sar_mode,
         "discovery": discovery,
         "reference_coverage": [
@@ -598,15 +703,18 @@ def run(recipe):
             **{
                 k: f"{v}; null when unavailable"
                 for k, v in (
-                    RCM_ANGLE_FIELDS
+                    RS2_ANGLE_FIELDS
+                    if rs2
+                    else RCM_ANGLE_FIELDS
                     if rcm
                     else WV_ANGLE_FIELDS
                     if recipe.sar_mode == "WV"
                     else SCENE_ANGLE_FIELDS
                 ).items()
             },
-            # RCM: the same fields from s1-geometry's RCM model, whose uncertainties differ.
-            **(RCM_UNITS if rcm else {}),
+            # RCM and RADARSAT-2: the same fields from their own s1-geometry models, whose
+            # uncertainties differ.
+            **(RCM_UNITS if rcm else RS2_UNITS if rs2 else {}),
         },
         "limitations": [
             *sar_limitations,

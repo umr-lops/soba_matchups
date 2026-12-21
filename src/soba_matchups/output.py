@@ -23,9 +23,12 @@ def file_identity(path):
 
 
 def platform_of(name):
-    """Return the STAC platform of a SAR product name: sentinel-1a (S1A_...) or rcm-2 (RCM2_...)."""
+    """Return the STAC platform of a SAR product name: sentinel-1a (S1A_...), rcm-2 (RCM2_...)
+    or radarsat-2 (RS2_...)."""
     if name.startswith("RCM"):
         return "rcm-" + name[3]
+    if name.startswith("RS2_"):
+        return "radarsat-2"
     return "sentinel-1" + name[2].lower()
 
 
@@ -48,7 +51,8 @@ def imagette_item(product, imagette, fields, groups, tolerance):
                 else {}
             ),
             "roles": ["data"],
-            "title": imagette["Name"] or product["Name"],
+            # A RADARSAT-2 scene has no file: its asset is the EODMS record, titled as there.
+            "title": imagette.get("Title") or imagette["Name"] or product["Name"],
         }
     }
     if "manifest_identity" in product:
@@ -141,6 +145,9 @@ def imagette_item(product, imagette, fields, groups, tolerance):
                 if "OrbitDirectionSource" in product
                 else {}
             ),
+            # RADARSAT-2 looks right or left: the radar looks 90 degrees clockwise of the
+            # heading when right, counter-clockwise when left.
+            **({"sarmatchup:sar_look_side": product["LookSide"]} if "LookSide" in product else {}),
             "sarmatchup:matchups": matchups,
         },
         "assets": assets,

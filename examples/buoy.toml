@@ -3,7 +3,7 @@ platform = "ndbc-tao-cmems"
 resolution = "point"
 
 # The folder that holds ncei/ncei_concat/wind/ (get_ncei_data) and tao/tao_concat/ (get_tao_data).
-reference_root = "/scale/project/lops-siam-sentinel1-workbench/data/ifremer/insitu_data"
+reference_root = "/scale/project/lops-siam-sentinel1-workbench/data/ifremer/insitu_data/buoys"
 # The CMEMS in situ dataset folder, with its index_{history,monthly,latest}.txt. Only its buoys
 # (moored surface buoys, drifting surface floats) that are neither NDBC stations nor TAO sites.
 cmems_insitu_root = "/reference/ref14/public/copernicus/INSITU_GLO_PHYBGCWAV_DISCRETE_MYNRT_013_030/cmems_obs-ins_glo_phybgcwav_mynrt_na_irr"

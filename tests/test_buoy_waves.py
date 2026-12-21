@@ -154,6 +154,19 @@ def test_every_record_is_kept_and_the_reprocessed_one_wins_on_the_overlap(waves)
     assert set(kept["data_mode"]) == {"nrt"} and set(values["data_mode"]) == {"rep"}
 
 
+def test_the_files_of_the_neighbour_days_pass_the_pipeline_range_check(tmp_path):
+    from soba_matchups import pipeline
+
+    root = tmp_path / "wind_wave"
+    row = ("cw1", "23:50", 0, 0.5, 0.5, 1.0, 0.0, 1.0, 1.0)
+    write_day(root, "nrt", date.fromisoformat("2026-06-28"), [row])  # the day before
+    write_day(root, "nrt", date.fromisoformat("2026-06-29"), [("cw1", "12:00", *row[2:])])
+    write_day(root, "nrt", date.fromisoformat("2026-06-30"), [("cw1", "00:10", *row[2:])])
+    refs = pipeline.reference_inputs(recipe_for(root, start=DAY, stop="2026-06-30"))
+    assert len(refs) == 3  # the two neighbours are read for the tolerance, and accepted
+    assert {r["granule_start_day"] for r in refs} == {date.fromisoformat(DAY)}
+
+
 def test_a_file_with_no_record_in_the_days_is_skippable(waves):
     from soba_matchups.adapters import SkippableReference, buoy_waves
 

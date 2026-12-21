@@ -157,7 +157,12 @@ def reader(recipe):
         """Read one daily file; the product checks do not apply to these files."""
         info = files[path]
         left_out = reprocessed_keys(info["day"]) if info["tree"] == "nrt" else set()
-        return read_file(path, info, start - delta, stop + delta, left_out)
+        ref = read_file(path, info, start - delta, stop + delta, left_out)
+        # The files of the day on each side are read for the time tolerance, so a file can begin
+        # outside the requested days. The pipeline wants a start day inside them: give the nearest.
+        last_day = recipe.stop_date - timedelta(days=1)
+        ref["granule_start_day"] = min(max(ref["granule_start_day"], recipe.start_date), last_day)
+        return ref
 
     return read
 

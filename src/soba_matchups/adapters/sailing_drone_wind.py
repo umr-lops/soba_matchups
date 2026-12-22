@@ -35,8 +35,8 @@ from pathlib import Path
 import re
 from typing import NamedTuple
 
-import netCDF4
 import numpy as np
+import xarray as xr
 
 from soba_matchups.adapters import SkippableReference, buoy_wind
 
@@ -273,10 +273,10 @@ def _plan(recipe):
             candidates.append((path, match["drone"]))
     files, outside, no_wind = {}, 0, []
     for path, drone in candidates:
-        with netCDF4.Dataset(path) as ds:
+        with xr.open_dataset(path, engine="netcdf4", decode_times=False) as ds:
             names = set(ds.variables)
-            first = getattr(ds, "time_coverage_start", None)
-            last = getattr(ds, "time_coverage_end", None)
+            first = ds.attrs.get("time_coverage_start")
+            last = ds.attrs.get("time_coverage_end")
         # A file whose coverage is not stated is read: only its records can rule it out.
         if first and last and not (_utc(first) < stop and _utc(last) >= start):
             outside += 1
@@ -328,14 +328,14 @@ def reader(recipe):
 def _array(ds, name):
     """A numeric variable of the file as float64, with its fill values as NaN."""
     variable = ds[name]
-    if variable.dimensions != ("obs",):
-        raise ValueError(f"{name} is not a per-record variable: {variable.dimensions}")
-    return np.ma.filled(np.ma.asarray(variable[:], dtype="float64"), np.nan)
+    if variable.dims != ("obs",):
+        raise ValueError(f"{name} is not a per-record variable: {variable.dims}")
+    return variable.values.astype("float64")
 
 
 def _factor(ds, name, default):
     """The factor from the units of a speed variable to m s-1."""
-    unit = getattr(ds[name], "units", None)
+    unit = ds[name].attrs.get("units")
     if unit is None:
         return default
     if unit.strip() not in _SPEED_UNITS:
@@ -345,7 +345,7 @@ def _factor(ds, name, default):
 
 def _check_direction(ds, name):
     """Refuse a direction variable whose units are not degrees."""
-    unit = getattr(ds[name], "units", None)
+    unit = ds[name].attrs.get("units")
     if unit is not None and unit.strip() not in _DIRECTION_UNITS:
         raise ValueError(f"Unsupported units {unit!r} of {name}")
 
@@ -354,7 +354,7 @@ def _stated(ds, name):
     """The height the file states on a variable, m, and '<variable>.<attribute>'; (NaN, None)
     when it states none."""
     for attribute in _HEIGHT_ATTRIBUTES:
-        value = getattr(ds[name], attribute, None)
+        value = ds[name].attrs.get(attribute)
         try:
             return float(value), f"{name}.{attribute}"
         except (TypeError, ValueError):
@@ -428,7 +428,7 @@ def _supporting(ds, rows, candidates):
     for candidate in candidates:
         if candidate.variable not in ds.variables:
             continue
-        unit = getattr(ds[candidate.variable], "units", None)
+        unit = ds[candidate.variable].attrs.get("units")
         if unit is not None and unit.strip() not in candidate.units:
             raise ValueError(f"Unsupported units {unit!r} of {candidate.variable}")
         found = _array(ds, candidate.variable)[rows]
@@ -445,8 +445,9 @@ def _optional(ds, name, rows):
 
 def _datasets(ds, n):
     """The source dataset of each record, from the trajectories and their row sizes."""
-    names = [str(x).strip() for x in netCDF4.chartostring(ds["dataset"][:])]
-    sizes = np.asarray(ds["rowSize"][:], dtype="int64")
+    # xarray joins the characters of each trajectory into one string (bytes unless encoded).
+    names = [(x.decode() if isinstance(x, bytes) else str(x)).strip() for x in ds["dataset"].values]
+    sizes = ds["rowSize"].values.astype("int64")
     if sizes.sum() != n or len(sizes) != len(names):
         raise ValueError("rowSize does not add up to the records of the file")
     return np.repeat(np.array(names, dtype=object), sizes)
@@ -454,21 +455,21 @@ def _datasets(ds, n):
 
 def _check(ds, path, source):
     """Refuse a file that is not a drone-year file of the recipe's source."""
-    if getattr(ds, "featureType", None) != "trajectory" or "obs" not in ds.dimensions:
+    if ds.attrs.get("featureType") != "trajectory" or "obs" not in ds.sizes:
         raise ValueError(f"Not a CF trajectory file: {path}")
-    if getattr(ds, "source", None) != source:
-        raise ValueError(f"Not a {source} file (source {getattr(ds, 'source', None)!r}): {path}")
+    if ds.attrs.get("source") != source:
+        raise ValueError(f"Not a {source} file (source {ds.attrs.get('source')!r}): {path}")
     required = ("time", "latitude", "longitude", "rowSize", "dataset")
     absent = [v for v in required if v not in ds.variables]
     if absent:
         raise ValueError(f"Missing variables {absent} in {path}")
-    if getattr(ds["time"], "units", None) != _TIME_UNITS:
+    if ds["time"].attrs.get("units") != _TIME_UNITS:
         raise ValueError(f"Unsupported time units in {path}")
 
 
 def _version(ds):
     """The producer and version that wrote the file, from its history."""
-    found = _PRODUCER.findall(str(getattr(ds, "history", "")))
+    found = _PRODUCER.findall(str(ds.attrs.get("history", "")))
     return found[-1] if found else "get_sailing_drone, version not stated"
 
 
@@ -478,7 +479,7 @@ def read_file(path, source, start, stop):
     source is the recipe's platform, which the file's own source attribute must name.
     """
     path = Path(path)
-    with netCDF4.Dataset(path) as ds:
+    with xr.open_dataset(path, engine="netcdf4", decode_times=False) as ds:
         _check(ds, path, source)
         seconds = _array(ds, "time")
         time = np.full(len(seconds), np.datetime64("NaT", "ns"))
@@ -514,9 +515,9 @@ def read_file(path, source, start, stop):
         }
         for field, candidates in SUPPORTING.items():
             raw[field], raw[f"{field}_height"] = _supporting(ds, rows, candidates)
-        platform = str(getattr(ds, "platform", "") or path.name.rsplit("_", 1)[0])
-        platform_type = str(getattr(ds, "platform_type", "") or "sailing drone")
-        maker = str(getattr(ds, "makers", "") or "").strip()
+        platform = str(ds.attrs.get("platform", "") or path.name.rsplit("_", 1)[0])
+        platform_type = str(ds.attrs.get("platform_type", "") or "sailing drone")
+        maker = str(ds.attrs.get("makers", "") or "").strip()
         version = _version(ds)
     order = np.argsort(time[rows], kind="stable")
     flat = rows[order]

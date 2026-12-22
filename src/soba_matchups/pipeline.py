@@ -46,10 +46,10 @@ from soba_matchups.rs2_parquet import (
     discover_rs2,
 )
 from soba_matchups.sar_parquet import (
-    IMAGETTE_MAPPING,
-    SCENE_MAPPING,
-    SCENE_TIME_SOURCE,
-    TIME_SOURCE,
+    IMAGETTE_MAPPING as S1_IMAGETTE_MAPPING,
+    SCENE_MAPPING as S1_SCENE_MAPPING,
+    SCENE_TIME_SOURCE as S1_SCENE_TIME_SOURCE,
+    TIME_SOURCE as S1_TIME_SOURCE,
     discover_parquet,
     verify_parquet_inputs,
 )
@@ -62,7 +62,7 @@ from soba_matchups.sar_metadata import (
 
 
 # What each SAR source can and cannot do, copied into the manifest of every run.
-ARCHIVE_LIMITATIONS = [
+S1_ARCHIVE_LIMITATIONS = [
     "Requires extracted L2 OCN SAFEs with manifest.safe and every listed measurement file.",
     "Ambiguous native frame associations fail without suffix fallback.",
     "A SAFE whose name start/stop time contradicts its manifest (ESA placeholder names) is"
@@ -73,7 +73,7 @@ ARCHIVE_LIMITATIONS = [
     "Archive inventory only; missing mission/day directories are listed in discovery.",
     "SAR file identities use size/mtime; manifests and references use SHA256.",
 ]
-PARQUET_LIMITATIONS = [
+S1_PARQUET_LIMITATIONS = [
     "SAR metadata comes from the daily parquet files; no SAFE is opened, nothing is fetched.",
     "Imagette centres are polygon centroids; polygon k is paired with imagette number k.",
     "SAFEs with no imagette list, or with polygons and imagettes that disagree, are left out.",
@@ -81,7 +81,7 @@ PARQUET_LIMITATIONS = [
     "Parquet files and references use SHA256.",
 ]
 # IW, EW, SM: the scene comes from the daily parquet files alone (sar_parquet_root is required).
-SCENE_LIMITATIONS = [
+S1_SCENE_LIMITATIONS = [
     "SAR metadata comes from the daily parquet files; no SAFE is opened, nothing is fetched.",
     "One OCN product is one scene and one Item: its footprint (dateline and prime-meridian cut"
     " pieces joined) and its ContentDate. Points are not tied to a subswath.",
@@ -243,10 +243,10 @@ SOURCE_RULES = {
     "archive": (
         "local_ocn_geolocation_to_manifest_frame",
         "OCN firstMeasurementTime / lastMeasurementTime UTC attributes",
-        ARCHIVE_LIMITATIONS,
+        S1_ARCHIVE_LIMITATIONS,
     ),
-    "parquet": (IMAGETTE_MAPPING, TIME_SOURCE, PARQUET_LIMITATIONS),
-    "scenes": (SCENE_MAPPING, SCENE_TIME_SOURCE, SCENE_LIMITATIONS),
+    "parquet": (S1_IMAGETTE_MAPPING, S1_TIME_SOURCE, S1_PARQUET_LIMITATIONS),
+    "scenes": (S1_SCENE_MAPPING, S1_SCENE_TIME_SOURCE, S1_SCENE_LIMITATIONS),
     "rcm": (RCM_SCENE_MAPPING, RCM_SCENE_TIME_SOURCE, RCM_LIMITATIONS),
     "rs2": (RS2_SCENE_MAPPING, RS2_SCENE_TIME_SOURCE, RS2_LIMITATIONS),
 }

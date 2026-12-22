@@ -69,10 +69,11 @@ LIMITATIONS = [
 ]
 
 # The columns read from each file: the CERSAT/SIAM ones, present in both trees.
-_COLUMNS = [
-    "id", "time", "z", "lat", "lon", "swh", "swh_rejection_flag",
-    "VHM0", "VHM0_QC", "POSITION_QC", "TIME_QC",
-]  # fmt: skip
+_REQUIRED = ["id", "time", "z", "lat", "lon", "swh"]
+# A daily file lists a variable only when a buoy reported it that day: these may be missing and
+# are then read as empty (NaN), like a buoy that gave no value.
+_OPTIONAL = ["swh_rejection_flag", "VHM0", "VHM0_QC", "POSITION_QC", "TIME_QC"]
+_COLUMNS = _REQUIRED + _OPTIONAL
 
 
 def _utc(value):
@@ -168,8 +169,24 @@ def reader(recipe):
 
 
 def _floats(table, name):
-    """A column as float64, with nulls as NaN."""
+    """A column as float64, with nulls as NaN; a column the file does not have is all NaN."""
+    if name not in table.column_names:
+        return np.full(table.num_rows, np.nan)
     return table[name].to_numpy(zero_copy_only=False).astype("float64")
+
+
+def _read_columns(path):
+    """Read the columns of a daily file, tolerating a missing optional column (and saying so)."""
+    names = set(pq.read_schema(path).names)
+    if "swh" not in names:
+        raise SkippableReference(f"No wave height column in {path}")
+    absent = [name for name in _REQUIRED if name not in names]
+    if absent:
+        raise ValueError(f"{path}: no {', '.join(absent)} column")
+    absent = [name for name in _OPTIONAL if name not in names]
+    if absent:
+        logger.warning("%s: no %s column, read as empty", path, ", ".join(absent))
+    return pq.read_table(path, columns=[name for name in _COLUMNS if name in names])
 
 
 def read_file(path, info, start, stop, left_out=()):
@@ -179,7 +196,7 @@ def read_file(path, info, start, stop, left_out=()):
     time record with one of those keys is not read.
     """
     path = Path(path)
-    table = pq.read_table(path, columns=_COLUMNS)
+    table = _read_columns(path)
     time = table["time"].to_numpy(zero_copy_only=False).astype("datetime64[ns]")
     lon, lat = _floats(table, "lon"), _floats(table, "lat")
     valid = (

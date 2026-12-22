@@ -8,11 +8,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 import xml.etree.ElementTree as ET
 
-import netCDF4
 import numpy as np
 from shapely.affinity import translate
 from shapely.geometry import MultiPolygon, Point, Polygon, box, mapping, shape
 from shapely.ops import unary_union
+import xarray as xr
 
 from .output import file_identity
 from .sar_angles import footprint_from_frames
@@ -20,6 +20,8 @@ from .sar_angles import footprint_from_frames
 logger = logging.getLogger(__name__)
 
 OCN_HEADER_PRECISION_SECONDS = 1
+# The netCDF default fill value of a float variable (netcdf.h NC_FILL_FLOAT / NC_FILL_DOUBLE).
+_DEFAULT_FILL = 9.969209968386869e36
 _PATTERN = re.compile(
     r"S1[ABCD]_(?P<mode>WV|IW|EW|S[1-6])_(?P<producttype>OCN|SLC|GRD)(?P<resolution>[_HMF])_"
     r"(?P<level>[12])[A-Z](?P<pol>SV|SH|DV|DH|HH|VV|HV|VH)_"
@@ -292,6 +294,16 @@ def _measurements(root, safe):
     return sorted(references)
 
 
+def _positions(variable):
+    """A position variable of an OCN file, NaN where it holds the netCDF default fill value.
+
+    The positions declare no _FillValue, and some files are filled with the default one (the
+    S1B 2017 wind grids): netCDF4 masks it, xarray does not.
+    """
+    values = variable.values
+    return np.where(values == values.dtype.type(_DEFAULT_FILL), np.nan, values)
+
+
 def _stat(path):
     """Cheap file identity (path, size, mtime) used to spot changes to large NetCDF files."""
     stat = path.stat()
@@ -361,22 +373,16 @@ def _imagettes(root, safe, product, info, first, last, frames):
         indices.add(index)
         identity = _stat(path)
         # Read only global times and OSW cell centres, never the wind or spectra arrays.
-        with netCDF4.Dataset(path, "r") as dataset:
+        with xr.open_dataset(path, engine="netcdf4", decode_times=False) as dataset:
             times = [
-                _utc(dataset.getncattr(key), esa=True)
+                _utc(dataset.attrs[key], esa=True)
                 for key in ("firstMeasurementTime", "lastMeasurementTime")
             ]
-            lon, lat = [
-                np.ma.asarray(dataset.variables[key][:]).filled(np.nan)
-                for key in ("oswLon", "oswLat")
-            ]
+            lon, lat = [_positions(dataset[key]) for key in ("oswLon", "oswLat")]
             # The wind grid is read only as a fallback for a centre that lies in no frame.
             wind = None
             if "owiLon" in dataset.variables and "owiLat" in dataset.variables:
-                wind = [
-                    np.ma.asarray(dataset.variables[key][:]).filled(np.nan).astype("float64")
-                    for key in ("owiLon", "owiLat")
-                ]
+                wind = [_positions(dataset[key]).astype("float64") for key in ("owiLon", "owiLat")]
         # The file must not change while it is being read.
         if identity != _stat(path):
             raise ValueError(f"OCN metadata input changed during read: {path}")

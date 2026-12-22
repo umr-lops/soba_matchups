@@ -37,6 +37,14 @@ REFERENCE_PRODUCTS = {
         "point",
         "INSITU_CMEMS_WAVE_CERSAT",
     ),
+    # Sailing drones (Saildrone, Oshen), wind: the drone-year files of get_sailing_drone. The
+    # platform is the source, read from <reference_root>/<platform>/<platform>_concat; each file
+    # keeps its own maker as source ("Saildrone", "Oshen").
+    ("sailing_drone_wind", "pmel_erddap", "point"): (
+        "Sailing drones",
+        "point",
+        "INSITU_PMEL_SAILING_DRONE_WIND",
+    ),
 }
 # SAR product types a run can read.
 SAR_PRODUCT_TYPES = ("OCN", "SLC", "GRD")
@@ -52,18 +60,24 @@ SAR_MODES = ("WV", "IW", "EW", "SM")
 # Placeholder of a per-day recipe's output_dir (see batch.py): replaced by the day, YYYY-MM-DD.
 DAY_FIELD = "{day}"
 # SAR platforms a run can read, one per run (recipe key sar_platform, default sentinel-1). RCM
-# (the RADARSAT Constellation Mission) is read from the EODMS daily parquet files, one scene per
-# product, every beam unless sar_beams narrows them (rcm_parquet.py).
-SAR_PLATFORMS = ("sentinel-1", "rcm")
+# (the RADARSAT Constellation Mission) and RADARSAT-2 (rs2) are read from their EODMS daily
+# parquet files, one scene per product or record, every beam unless sar_beams narrows them
+# (rcm_parquet.py, rs2_parquet.py).
+SAR_PLATFORMS = ("sentinel-1", "rcm", "rs2")
 S1_MISSIONS = ("S1A", "S1B", "S1C", "S1D")
 # RCM satellites as their product titles name them (RCM1_OK..._GRD), as S1A is for Sentinel-1.
 RCM_MISSIONS = ("RCM1", "RCM2", "RCM3")
 # RCM product types a run can read: there is no RCM L2 OCN product.
 RCM_PRODUCT_TYPES = ("GRD", "SLC")
-# Recipe keys that only an RCM recipe takes.
+# RADARSAT-2 (sar_platform rs2) is read from the EODMS RADARSAT-2 daily parquet files, one scene
+# per catalogue record (rs2_parquet.py). That catalogue lists RAW acquisitions only; the local
+# archive, when given, holds L1 products (SGF, SCF) processed from some of them.
+RS2_MISSIONS = ("RS2",)
+RS2_PRODUCT_TYPES = ("RAW",)
+# Recipe keys that only an EODMS recipe (RCM or RADARSAT-2) takes.
 RCM_KEYS = {"sar_beams"}
-# Recipe keys that an RCM recipe refuses: its mode is the beam of each product, and its archive
-# has one layout.
+# Recipe keys that an RCM or RADARSAT-2 recipe refuses: its mode is the beam of each product, and
+# its archive has one layout.
 NOT_RCM_KEYS = {"sar_mode", "sar_archive_layout"}
 
 
@@ -81,18 +95,20 @@ class Recipe:
     instrument: str
     platform: str
     resolution: str
-    # RCM: one or several archive roots, searched in order (the RCM archive spans two).
+    # RCM, RADARSAT-2: one or several archive roots, searched in order (the RCM archive spans
+    # two).
     sar_archive_root: Path | tuple[Path, ...] | None = None
     sar_parquet_root: Path | None = None
     distance_to_coast_file: Path | None = None
     cmems_insitu_root: Path | None = None
     swot_release: str | None = None
     product_type: str = "OCN"
-    # None for RCM: each product's mode is its beam.
+    # None for RCM and RADARSAT-2: each product's mode is its beam.
     sar_mode: str | None = "WV"
     sar_archive_layout: str | None = "mpc"
     sar_platform: str = "sentinel-1"
-    # RCM only: fnmatch patterns of the beams to read (SC50M*); None reads every beam.
+    # RCM and RADARSAT-2 only: fnmatch patterns of the beams to read (SC50M*); None reads every
+    # beam.
     sar_beams: tuple[str, ...] | None = None
 
     def resolved(self):
@@ -160,6 +176,8 @@ def load_recipe(path, day=None):
         raise ValueError(f"swot_release must be one of {list(SWOT_RELEASES)}")
     if platform == "rcm":
         _check_rcm(data)
+    elif platform == "rs2":
+        _check_rs2(data)
     else:
         _check_sentinel1(data)
     return _finish(path, data)
@@ -185,6 +203,52 @@ def _check_rcm(data):
         )
     data["sar_mode"] = None
     data["sar_archive_layout"] = None
+    _check_beams(data)
+    _check_archive_roots(data)
+    _check_missions(data["sar_missions"], RCM_MISSIONS, "RCM")
+
+
+def _check_rs2(data):
+    """Validate the SAR keys of a RADARSAT-2 recipe in place: EODMS RADARSAT-2 daily parquet
+    files, the RAW catalogue (the only one), every beam or those sar_beams names, one or several
+    archive roots."""
+    if "sar_parquet_root" not in data:
+        raise ValueError(
+            "sar_platform 'rs2' needs sar_parquet_root (the EODMS RADARSAT-2 daily parquet files)"
+        )
+    refused = sorted(NOT_RCM_KEYS & set(data))
+    if refused:
+        raise ValueError(
+            f"sar_platform 'rs2' takes no {refused}: a RADARSAT-2 run reads every beam (sar_beams "
+            "narrows them) of the EODMS catalogue, and its archive has one layout"
+        )
+    data.setdefault("product_type", "RAW")
+    if data["product_type"] not in RS2_PRODUCT_TYPES:
+        raise ValueError(
+            "sar_platform 'rs2' needs product_type RAW: the EODMS RADARSAT-2 catalogue lists"
+            " RAW acquisitions only"
+        )
+    data["sar_mode"] = None
+    data["sar_archive_layout"] = None
+    _check_beams(data)
+    _check_archive_roots(data)
+    _check_missions(data["sar_missions"], RS2_MISSIONS, "RADARSAT-2")
+
+
+def _check_archive_roots(data):
+    """Validate the optional sar_archive_root of an EODMS recipe in place: one folder or a list,
+    searched in order."""
+    if "sar_archive_root" in data:
+        roots = data["sar_archive_root"]
+        roots = roots if isinstance(roots, list) else [roots]
+        if not roots or len(set(map(str, roots))) != len(roots):
+            raise ValueError("sar_archive_root must be a path or a list of distinct paths")
+        data["sar_archive_root"] = roots
+
+
+def _check_beams(data):
+    """Validate the optional sar_beams of an EODMS recipe in place (a tuple of fnmatch
+    patterns)."""
     if "sar_beams" in data:
         beams = data["sar_beams"]
         if (
@@ -195,19 +259,14 @@ def _check_rcm(data):
         ):
             raise ValueError("sar_beams must be a list of distinct beam patterns (e.g. 'SC50M*')")
         data["sar_beams"] = tuple(beams)
-    if "sar_archive_root" in data:
-        roots = data["sar_archive_root"]
-        roots = roots if isinstance(roots, list) else [roots]
-        if not roots or len(set(map(str, roots))) != len(roots):
-            raise ValueError("sar_archive_root must be a path or a list of distinct paths")
-        data["sar_archive_root"] = roots
-    _check_missions(data["sar_missions"], RCM_MISSIONS, "RCM")
 
 
 def _check_sentinel1(data):
     """Validate the SAR keys of a Sentinel-1 recipe in place (mode, product type, layout)."""
     if RCM_KEYS & set(data):
-        raise ValueError(f"{sorted(RCM_KEYS & set(data))} is only for sar_platform 'rcm'")
+        raise ValueError(
+            f"{sorted(RCM_KEYS & set(data))} is only for sar_platform 'rcm' or 'rs2'"
+        )
     # One run reads one SAR product type: L2 OCN (the default), L1 SLC or L1 GRD. SLC and GRD are
     # read from the daily parquet files only: the archive source reads the OCN NetCDF headers.
     data.setdefault("product_type", "OCN")
@@ -295,8 +354,8 @@ def _finish(path, data):
         paths.append(key)
         inputs.append(key)
     for key in paths:
-        # A list only where the platform takes one (RCM: several archive roots).
-        if key == "sar_archive_root" and data["sar_platform"] == "rcm":
+        # A list only where the platform takes one (RCM, RADARSAT-2: several archive roots).
+        if key == "sar_archive_root" and data["sar_platform"] in ("rcm", "rs2"):
             data[key] = tuple(absolute(key, value) for value in data[key])
         else:
             data[key] = absolute(key, data[key])

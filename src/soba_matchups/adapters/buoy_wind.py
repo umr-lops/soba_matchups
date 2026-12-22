@@ -28,10 +28,10 @@ import logging
 from pathlib import Path
 import re
 
-import netCDF4
 import numpy as np
 import pyarrow.parquet as pq
 from shapely.geometry import shape
+import xarray as xr
 
 from soba_matchups.adapters import SkippableReference, scat
 
@@ -256,8 +256,8 @@ def _left_out(code, ncei_ids, tao_sites, tao_wmos):
 def _cmems_source(path):
     """The "source" attribute of a CMEMS file (what the platform is), or None if unreadable."""
     try:
-        with netCDF4.Dataset(path) as ds:
-            return getattr(ds, "source", None)
+        with xr.open_dataset(path, engine="netcdf4", decode_times=False) as ds:
+            return ds.attrs.get("source")
     except OSError:
         return None
 
@@ -574,7 +574,7 @@ def _read_tao(path, info, start, stop):
 
 def _cmems_time(variable):
     """Decode a CMEMS TIME variable ("days since 1950-01-01T00:00:00Z") to datetime64[ns]."""
-    units = getattr(variable, "units", "")
+    units = variable.attrs.get("units", "")
     if "since" not in units:
         raise ValueError("CMEMS TIME has no 'since' units")
     unit, origin = (part.strip() for part in units.split("since", 1))
@@ -582,7 +582,7 @@ def _cmems_time(variable):
     if scale is None:
         raise ValueError(f"Unsupported CMEMS time unit: {unit}")
     base = np.datetime64(origin.removesuffix("Z").replace(" ", "T"), "ns")
-    values = np.ma.filled(variable[:].astype("float64"), np.nan)
+    values = variable.values.astype("float64")
     out = np.full(values.shape, np.datetime64("NaT"), "datetime64[ns]")
     ok = np.isfinite(values)
     out[ok] = base + np.round(values[ok] * scale).astype("int64").astype("timedelta64[ns]")
@@ -592,8 +592,8 @@ def _cmems_time(variable):
 def _array(ds, name, rows=slice(None)):
     """Read a variable (its record slice when it runs along TIME) as float64, fills as NaN."""
     variable = ds[name]
-    data = variable[rows] if variable.dimensions[:1] == ("TIME",) else variable[:]
-    return np.ma.filled(np.ma.asarray(data).astype("float64"), np.nan)
+    data = variable[rows] if variable.dims[:1] == ("TIME",) else variable
+    return data.values.astype("float64")
 
 
 def _first_level(ds, name, rows):
@@ -661,7 +661,7 @@ def _cmems_position(ds, rows, n):
         ("PRECISE_LATITUDE", "PRECISE_LONGITUDE", "precise"),
         ("LATITUDE", "LONGITUDE", "record"),
     ]:
-        if lat_key in ds.variables and ds[lat_key].dimensions == ("TIME",):
+        if lat_key in ds.variables and ds[lat_key].dims == ("TIME",):
             lon, lat = _array(ds, lon_key, rows), _array(ds, lat_key, rows)
             break
     else:
@@ -669,7 +669,7 @@ def _cmems_position(ds, rows, n):
         lon = np.full(n, _array(ds, "LONGITUDE").ravel()[0])
         lat = np.full(n, _array(ds, "LATITUDE").ravel()[0])
     qc = _nans(n)
-    if "POSITION_QC" in ds.variables and ds["POSITION_QC"].dimensions == ("TIME",):
+    if "POSITION_QC" in ds.variables and ds["POSITION_QC"].dims == ("TIME",):
         qc = _array(ds, "POSITION_QC", rows)
     return lon, lat, label, qc
 
@@ -682,7 +682,7 @@ def _cmems_height(ds, rows, n, level):
     if "DEPH" not in ds.variables:
         return _nans(n)
     deph = _array(ds, "DEPH", rows)
-    if ds["DEPH"].dimensions[:1] == ("TIME",):
+    if ds["DEPH"].dims[:1] == ("TIME",):
         deph = deph if deph.ndim == 2 else deph[:, None]
     else:
         deph = np.broadcast_to(np.atleast_1d(deph)[None, :], (n, np.atleast_1d(deph).size))
@@ -694,14 +694,14 @@ def _cmems_height(ds, rows, n, level):
 def _read_cmems(path, info, start, stop):
     """One CMEMS 013_030 file: wind at the first level holding it, with its QC and data mode."""
     try:
-        ds = netCDF4.Dataset(path)
+        ds = xr.open_dataset(path, engine="netcdf4", decode_times=False)
     except OSError as exc:
         raise SkippableReference(f"Unreadable CMEMS file {path}: {exc}") from exc
     with ds:
         if "TIME" not in ds.variables:
             raise ValueError(f"CMEMS file without TIME: {path}")
         for name, unit in [("WSPD", "m s-1"), ("WSPE", "m s-1"), ("WDIR", "degree")]:
-            if name in ds.variables and getattr(ds[name], "units", unit) != unit:
+            if name in ds.variables and ds[name].attrs.get("units", unit) != unit:
                 raise ValueError(f"Unsupported {name} units in {path}")
         time = _cmems_time(ds["TIME"])
         keep = ~np.isnat(time) & (time >= start) & (time < stop)
@@ -718,8 +718,8 @@ def _read_cmems(path, info, start, stop):
             raise ValueError(f"{exc}: {path}") from exc
         lon, lat, position_source, position_qc = _cmems_position(ds, rows, n)
         height = _cmems_height(ds, rows, n, level)
-        mode = info.get("data_mode") or getattr(ds, "data_mode", None)
-        format_version = getattr(ds, "format_version", "unknown")
+        mode = info.get("data_mode") or ds.attrs.get("data_mode")
+        format_version = ds.attrs.get("format_version", "unknown")
     columns = {
         "lon": lon,
         "lat": lat,

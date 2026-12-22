@@ -10,8 +10,8 @@ None for every point and states why.
 import logging
 from pathlib import Path
 
-import netCDF4
 import numpy as np
+import xarray as xr
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,7 @@ class DistanceToCoast:
             stat = self.path.stat()
             if stat.st_size == 0:
                 raise OSError("file is empty")
-            with netCDF4.Dataset(self.path, "r") as ds:
+            with xr.open_dataset(self.path, engine="netcdf4", cache=False) as ds:
                 self._lat = np.asarray(ds["lat"][:], dtype="float64")
                 self._lon = np.asarray(ds["lon"][:], dtype="float64")
                 shape = ds["distance_to_coast"].shape
@@ -78,7 +78,7 @@ class DistanceToCoast:
         row = np.clip(row, 0, len(self._lat) - 1)
         col = np.clip(col, 0, len(self._lon) - 1)
         try:
-            with netCDF4.Dataset(self.path, "r") as ds:
+            with xr.open_dataset(self.path, engine="netcdf4", cache=False) as ds:
                 var = ds["distance_to_coast"]
                 cache = {}
                 for k in range(len(lon)):
@@ -86,8 +86,7 @@ class DistanceToCoast:
                         continue
                     cell = (int(row[k]), int(col[k]))
                     if cell not in cache:
-                        value = var[cell[0], cell[1]]
-                        cache[cell] = None if np.ma.is_masked(value) else float(value)
+                        cache[cell] = float(var[cell[0], cell[1]])
                     value = cache[cell]
                     out[k] = value if value is not None and np.isfinite(value) else None
         except OSError as exc:

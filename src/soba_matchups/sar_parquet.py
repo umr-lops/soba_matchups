@@ -708,10 +708,11 @@ def discover_parquet(
 
 
 def verify_parquet_inputs(provenance: dict) -> None:
-    """Fail closed when any daily parquet file (CDSE Sentinel-1 or EODMS RCM) changed during the
-    run."""
-    if provenance.get("source") not in ("cdse_daily_parquet", "eodms_daily_parquet"):
-        raise ValueError("Expected cdse_daily_parquet or eodms_daily_parquet provenance")
+    """Fail closed when any daily parquet file (CDSE Sentinel-1, EODMS RCM or RADARSAT-2) changed
+    during the run."""
+    sources = ("cdse_daily_parquet", "eodms_daily_parquet", "eodms_rs2_daily_parquet")
+    if provenance.get("source") not in sources:
+        raise ValueError(f"Expected {', '.join(sources)} provenance")
     for identity in provenance["parquet_inputs"]:
         try:
             unchanged = file_identity(Path(identity["path"])) == identity

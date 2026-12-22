@@ -20,3 +20,6 @@ docs/_build/
 
 # pixi environments
 .pixi/
+
+backfill/
+sample/

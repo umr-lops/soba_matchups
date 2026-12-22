@@ -74,7 +74,23 @@ RCM
 ---
 
 Set ``sar_platform = "rcm"`` to match RADARSAT Constellation Mission scenes instead of
-Sentinel-1 (``examples/rcm.toml``). The SAR side comes from the EODMS daily parquet files only
+Sentinel-1, with any reference product: in its example, replace the Sentinel-1 SAR-side keys
+(``sar_missions``, ``sar_mode``, ``product_type``, ``sar_parquet_root``, ``sar_archive_root``,
+``sar_archive_layout``) with
+
+.. code-block:: toml
+
+   sar_platform = "rcm"
+   sar_missions = ["RCM1", "RCM2", "RCM3"]
+   product_type = "GRD"
+   # sar_beams = ["SC50M*", "SCLN*"]
+   sar_parquet_root = "/scale/project/lops-siam-sentinel1-workbench/data/ifremer/metadata_eodms_rcm/daily_parquet_files"
+   sar_archive_root = [
+     "/legacy/project/cersat/public/provider/csa/satellite/l1/rcm",
+     "/scale/project/lops-siam-sarscat/provider/csa/satellite/l1/rcm",
+   ]
+
+The SAR side comes from the EODMS daily parquet files only
 (``sar_parquet_root``, ``rcm_<YYYY-MM-DD>.parquet``); nothing is opened. ``product_type`` is
 required, ``"GRD"`` or ``"SLC"`` (RCM has no L2 OCN), ``sar_missions`` lists ``RCM1``, ``RCM2``
 and ``RCM3``, and every beam is read unless ``sar_beams`` (``fnmatch`` patterns such as
@@ -88,6 +104,43 @@ footprint, the catalogue pass direction and the beam. Incidence and elevation us
 calibrated for each beam: a beam without one leaves them null, and a point more than 10 degrees
 of latitude outside its beam's calibration data has ``sar_angles_extrapolated`` set. Nothing is
 validated above 57 degrees of latitude.
+
+RADARSAT-2
+----------
+
+Set ``sar_platform = "rs2"`` to match RADARSAT-2 acquisitions, with any reference product, by
+replacing the Sentinel-1 SAR-side keys of its example with
+
+.. code-block:: toml
+
+   sar_platform = "rs2"
+   sar_missions = ["RS2"]
+   product_type = "RAW"
+   # sar_beams = ["SCW*", "W*"]
+   sar_parquet_root = "/scale/project/lops-siam-sentinel1-workbench/data/ifremer/metadata_eodms_rs2/daily_parquet_files"
+   # Optional: the local L1 archive, <polarizations>/<YYYY>/<DOY>/<product>.
+   sar_archive_root = "/legacy/project/cersat/public/cache/project/sarwing/data/RS2/L1"
+
+The EODMS RADARSAT-2 daily files (``rs2_<YYYY-MM-DD>.parquet``, 2008 onwards) are the RAW
+catalogue: they list acquisitions, not processed products, so ``product_type`` is ``RAW``. The
+local archive holds a few hundred L1 products (SGF, SCF, nearly all ScanSAR Wide) processed from
+some of them; each is tied to its record through the ``imageId`` of its ``product.xml`` and the
+time it overlaps. A scene links that product, or else its EODMS record (and is listed as
+unavailable when an archive was given). ``sar_mode`` and ``sar_archive_layout`` are refused.
+Every beam (the catalogue's ``position``, for example ``SCWA``, ``W2`` or ``U15W2``) is read
+unless ``sar_beams`` narrows them. The EODMS title is not unique, so an Item is named
+``RS2_<date>_<time>_<beam>_<polarizations>_RAW_<record id>__<PRODUCT>.json``; repeats of one
+acquisition segment are left out (``discovery.duplicates_dropped``). Items carry
+``sarmatchup:sar_look_side`` (``right``, or ``left`` on a few percent of the catalogue).
+
+The points' heading, incidence and elevation come from ``s1-geometry``'s RADARSAT-2 model,
+from the footprint, pass direction, look side and beam. The heading is within 0.085 degree RMSE
+of the L1 geolocation grids. Its uncertainty, 0.15 degree, is given between 51 S and 57 N, where
+it was validated. Incidence and elevation are calibrated for the ScanSAR beams SCWA, SCWB, SCNA
+and SCNB (``sar_angles_anchor`` ``beam``; SCWA: 0.074 degree incidence RMSE). For any other beam
+they are estimated from the catalogue's ``incidenceAngle`` (``catalogue``, flagged extrapolated,
+0.3 degree uncertainty). A footprint reaching beyond 80 degrees of latitude, near the orbit's
+turning latitude, gets no angles.
 
 Many days on Slurm
 ------------------
@@ -122,6 +175,19 @@ Recipes select an explicit ``instrument`` / ``platform`` / ``resolution`` combin
   ``tao/tao_concat``; the extra key ``cmems_insitu_root`` names the CMEMS 013_030 dataset folder.
   NDBC land stations are left out. ``start_date`` / ``stop_date`` select the days the records
   fall in. Speeds are at the anemometer height and directions are "from"; every flag is kept.
+* ``sailing_drone_wind`` / ``pmel_erddap`` / ``point``: in situ wind from the Saildrone and Oshen
+  sailing drones of NOAA PMEL's ERDDAP (``examples/sailing_drone_wind.toml``). The platform is the
+  source: ``reference_root`` holds ``pmel_erddap/pmel_erddap_concat/<drone>_<YYYY>.nc``, the
+  drone-year files of ``get_sailing_drone``. The wind of each record comes from the first of six
+  naming conventions holding a speed and a direction there (``wind_variable`` says which); Oshen
+  speeds in knots are converted to m s-1. Speeds are at the anemometer height (Oshen 0.65 m,
+  Saildrone 3.2-5.2 m) and directions are "from"; flags are kept where the files have them.
+  Nothing is converted to 10 m: each point carries what a conversion needs under ``ref_``, the
+  anemometer height and the air temperature, relative humidity, air pressure and sea
+  temperature of the record, each with the height of its sensor. The anemometer height is the
+  one the file states (per record, else the installed height of the anemometer), and
+  ``ref_anemometer_height_source`` names where it came from; it is null, never assumed, for
+  the files that state none (10.7% of records).
 
 Other combinations, including ``metop-d``, are rejected, not substituted.
 Any processing version is accepted, so the recipe has no version key. Each file's
